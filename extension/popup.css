@@ -108,6 +108,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .summary { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; }
 .summary h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 
+.banner { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--off); }
+.banner p { margin: 0 0 8px; }
 .devices-panel { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }
 .devices-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
 #device-list li { align-items: center; }

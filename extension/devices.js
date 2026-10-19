@@ -4,7 +4,13 @@
 import { qrSvg } from './qr.js';
 
 const $ = (sel) => document.querySelector(sel);
-const send = (msg) => chrome.runtime.sendMessage(msg);
+async function send(msg) {
+  try {
+    return await chrome.runtime.sendMessage(msg);
+  } catch {
+    return null; // background restarting; the next refresh tries again
+  }
+}
 
 function el(tag, props = {}, children = []) {
   const node = document.createElement(tag);
@@ -41,7 +47,9 @@ function renderComputer(sync) {
   let text;
   if (hub) text = `${name} · companion running · ${WATCHER[hub.watcher.status] ?? hub.watcher.status}`;
   else if (sync.status === 'starting' || sync.status === 'connecting') text = 'Starting the companion…';
-  else if (sync.status === 'not-installed' || !sync.paired) text = 'The companion isn’t set up yet.';
+  else if (sync.status === 'error' && sync.detail) text = sync.detail;
+  else if (sync.status === 'not-installed') text = sync.detail || 'The companion isn’t set up yet.';
+  else if (!sync.paired) text = 'The companion isn’t set up yet.';
   else text = 'The companion isn’t running. Reload OnTask in chrome://extensions, or run Set Up OnTask.command again.';
   $('#computer-status').textContent = text;
   $('#setup').hidden = !!hub || sync.status === 'starting' || sync.status === 'connecting';
@@ -113,6 +121,7 @@ function renderPair(sync) {
 async function refresh() {
   const view = await send({ type: 'get-view' });
   if (!view) return;
+  $('#stale').hidden = view.version === chrome.runtime.getManifest().version;
   const sync = view.sync ?? { status: 'off' };
   // With nothing paired yet, open straight to pairing.
   if (knownIds === null && sync.status === 'connected' && !(sync.hub?.devices.phones ?? []).length) pairOpen = true;
@@ -120,6 +129,11 @@ async function refresh() {
   renderDevices(sync, view.now);
   renderPair(sync);
 }
+
+$('#reload').addEventListener('click', () => {
+  chrome.runtime.reload();
+  setTimeout(() => location.reload(), 800);
+});
 
 $('#pair-toggle').addEventListener('click', () => {
   pairOpen = !pairOpen;

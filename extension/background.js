@@ -700,6 +700,7 @@ async function view() {
   }
   const { lastSummary = null } = await chrome.storage.local.get('lastSummary');
   return {
+    version: chrome.runtime.getManifest().version, // lets pages spot a stale service worker
     state,
     lastSummary,
     sync: await getSync(),
@@ -817,7 +818,10 @@ initSync({
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const handlers = {
     'get-view': () => view(),
-    'get-prompt': () => loadState().then((s) => (s.prompt ? promptView(s.prompt) : null)),
+    'get-prompt': async () => {
+      const s = await loadState();
+      return s.prompt ? promptView(s.prompt) : null;
+    },
     answer: () => locked(() => answer(msg)),
     start: () => locked(() => startSession(msg.task?.trim() || null)),
     stop: () => locked(() => stopSession()),
@@ -842,11 +846,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   };
   const handler = handlers[msg?.type];
   if (!handler) return false;
-  Promise.resolve(handler()).then(
-    (result) => sendResponse(result ?? { ok: true }),
-    (err) => sendResponse({ error: String(err) }),
-  );
-  return true;
+  (async () => {
+    try {
+      sendResponse((await handler()) ?? { ok: true });
+    } catch (err) {
+      sendResponse({ error: String(err) });
+    }
+  })();
+  return true; // keeps the channel open for the async reply
 });
 
 chrome.tabs.onActivated.addListener(() => locked(evaluate));
@@ -996,7 +1003,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'timer') locked(onTimer);
   if (alarm.name === 'idle-check') locked(onIdleCheck);
   if (alarm.name === 'sync') connectSync();
-  if (alarm.name === 'badge') loadState().then(updateBadge);
+  if (alarm.name === 'badge') (async () => updateBadge(await loadState()))();
 });
 
 // Earlier versions could store a Claude API key; don't keep one around.
@@ -1009,5 +1016,10 @@ async function dropStoredApiKey() {
 }
 
 // On from the moment it's installed and every time the browser starts.
-chrome.runtime.onInstalled.addListener(() => locked(() => dropStoredApiKey().then(() => startSession(null))));
+chrome.runtime.onInstalled.addListener(() =>
+  locked(async () => {
+    await dropStoredApiKey();
+    await startSession(null);
+  }),
+);
 chrome.runtime.onStartup.addListener(() => locked(() => startSession(null)));

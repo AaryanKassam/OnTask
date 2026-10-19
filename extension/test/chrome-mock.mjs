@@ -74,6 +74,7 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
     },
     runtime: {
       getURL: (p) => `chrome-extension://test/${p}`,
+      getManifest: () => ({ version: 'test' }),
       onMessage: ev(),
       onInstalled: ev(),
       onStartup: ev(),

@@ -3,7 +3,32 @@
 // typing in a field isn't interrupted.
 
 const $ = (sel) => document.querySelector(sel);
-const send = (msg) => chrome.runtime.sendMessage(msg);
+// Replies are null if the background didn't answer (e.g. it's restarting).
+async function send(msg) {
+  try {
+    return await chrome.runtime.sendMessage(msg);
+  } catch {
+    return null;
+  }
+}
+
+// The popup is loaded fresh from disk every time, but the background keeps
+// running whatever version Chrome last loaded. If they disagree, offer a reload.
+function checkVersion(v) {
+  $('#stale').hidden = !v || v.version === chrome.runtime.getManifest().version;
+}
+
+async function openDevices() {
+  const url = chrome.runtime.getURL('devices.html');
+  const [tab] = await chrome.tabs.query({ url });
+  if (tab) {
+    await chrome.tabs.update(tab.id, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+  } else {
+    await chrome.tabs.create({ url });
+  }
+  window.close();
+}
 
 let renderedKey = null;
 let view = null;
@@ -219,6 +244,8 @@ function update(v) {
 
 async function refresh(force = false) {
   view = await send({ type: 'get-view' });
+  checkVersion(view);
+  initSettings(view);
   if (!view?.state) return;
   const s = view.state;
   const key = [s.mode, s.task, s.guess, s.prompt?.id, editingTask, s.timer?.kind, s.timer?.phase].join('|');
@@ -281,16 +308,21 @@ function updateCompanion(v) {
   $('#manage-devices').textContent = hub && !phones.length ? 'Pair a phone' : 'Manage';
 }
 
-async function initSettings() {
-  const v = await send({ type: 'get-view' });
-  $('#dwell').value = String(v.settings.dwellSeconds);
+let settingsReady = false;
+
+// Fill in the settings from the first reply that has them.
+function initSettings(v) {
+  if (settingsReady || !v?.settings) return;
+  settingsReady = true;
+  const st = { dwellSeconds: 120, timer: 'pomodoro', idleMinutes: 5, sound: true, customFocusMin: 30, customBreakMin: 5, ...v.settings };
+  $('#dwell').value = String(st.dwellSeconds);
   $('#dwell').onchange = (e) => send({ type: 'save-settings', settings: { dwellSeconds: Number(e.target.value) } });
-  $('#timer').value = v.settings.timer;
-  $('#idle').value = String(v.settings.idleMinutes);
-  $('#sound').checked = v.settings.sound;
+  $('#timer').value = st.timer;
+  $('#idle').value = String(st.idleMinutes);
+  $('#sound').checked = st.sound;
   const showCustom = () => ($('#custom-times').hidden = $('#timer').value !== 'custom');
-  $('#custom-focus').value = String(v.settings.customFocusMin);
-  $('#custom-break').value = String(v.settings.customBreakMin);
+  $('#custom-focus').value = String(st.customFocusMin);
+  $('#custom-break').value = String(st.customBreakMin);
   showCustom();
   $('#timer').onchange = (e) => {
     showCustom();
@@ -302,10 +334,8 @@ async function initSettings() {
   $('#idle').onchange = (e) => send({ type: 'save-settings', settings: { idleMinutes: Number(e.target.value) } });
   $('#sound').onchange = (e) => send({ type: 'save-settings', settings: { sound: e.target.checked } });
   $('#test-sound').onclick = () => send({ type: 'test-sound' });
-  $('#manage-devices').onclick = async () => {
-    await send({ type: 'open-devices' });
-    window.close();
-  };
+  $('#manage-devices').addEventListener('click', openDevices);
+  $('#reload').addEventListener('click', () => chrome.runtime.reload());
   $('#companion-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     await send({ type: 'pair-companion', code: $('#companion-code').value });
@@ -314,6 +344,5 @@ async function initSettings() {
   });
 }
 
-initSettings();
 refresh(true);
 setInterval(refresh, 1000);

@@ -14,6 +14,7 @@ let ws = null;
 let handlers = null;
 let pingTimer = null;
 let nativePort = null;
+let nativeReady = false;
 const pending = new Map(); // reqId -> resolve, for requests that expect a reply
 
 async function setStatus(status, detail = '', hubState) {
@@ -55,6 +56,7 @@ function startNative() {
   nativePort = port;
   port.onMessage.addListener(async (msg) => {
     if (msg?.type !== 'ready') return;
+    nativeReady = true;
     const { token, port: wsPort, code, computer, pairUrl, appUrl } = msg;
     await chrome.storage.local.set({ companion: { native: true, token, port: wsPort, code, computer, pairUrl, appUrl } });
     closeSocket();
@@ -62,17 +64,27 @@ function startNative() {
   });
   port.onDisconnect.addListener(async () => {
     const reason = chrome.runtime.lastError?.message ?? '';
-    if (nativePort === port) nativePort = null;
+    if (nativePort !== port) return;
+    nativePort = null;
+    nativeReady = false;
     const { companion } = await chrome.storage.local.get('companion');
-    if (/not found|forbidden/i.test(reason) && !companion?.code) {
-      await setStatus('not-installed', 'Run the one-time setup to let Chrome start the companion.');
+    if (/not found/i.test(reason)) {
+      if (!companion?.code) await setStatus('not-installed', 'Run the one-time setup to let Chrome start the companion.');
+    } else if (/forbidden/i.test(reason)) {
+      await setStatus('not-installed', 'The companion is set up for a different copy of OnTask. Run Set Up OnTask.command again.');
+    } else if (reason) {
+      // e.g. the companion exited at startup: say why instead of failing quietly.
+      await setStatus('error', `Couldn’t start the companion: ${reason} See ~/.ontask/companion.log.`);
     }
   });
 }
 
 export async function connect() {
+  const { companion } = await chrome.storage.local.get('companion');
   startNative();
-  await connectSocket();
+  // When Chrome starts the companion, wait for its 'ready' message before
+  // connecting, rather than knocking on a port that isn't open yet.
+  if (!companion?.native || nativeReady) await connectSocket();
 }
 
 async function connectSocket() {
