@@ -68,6 +68,7 @@ export function Start() {
             </Animated.View>
           ) : null}
           <Stepper label="Blocks" value={settings.blocks} min={1} max={store.MAX_BLOCKS} onChange={(blocks) => store.updateSettings({ blocks })} />
+          <LinkRow label="Computer" value={computerState(data)} onPress={() => router.push(settings.computer ? '/settings' : '/pair')} />
           <LinkRow label="App lock" value={lock.describe(data.lock)} onPress={() => router.push('/locking')} />
           <LinkRow label="Latent" value={settings.latent ? 'On' : 'Off'} onPress={() => router.push('/latent')} />
         </Rows>
@@ -75,6 +76,12 @@ export function Start() {
       </Animated.View>
     </Page>
   );
+}
+
+function computerState({ settings, remote, active }: ReturnType<typeof store.useData>) {
+  if (!settings.computer) return 'Pair';
+  if (remote.status === 'connected') return active ? 'Connected' : 'Switched off';
+  return remote.status === 'connecting' ? 'Connecting' : 'Not in reach';
 }
 
 // The computer is already in a session.

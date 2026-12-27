@@ -16,7 +16,7 @@ export const chosenCount = (s: LockStatus | null) => (s ? s.apps + s.categories 
 export const isReady = (s: LockStatus | null) => s?.access === 'approved' && chosenCount(s) > 0;
 
 export function describe(s: LockStatus | null): string {
-  if (!s) return 'Not available here';
+  if (!s) return 'Needs the full app';
   if (s.access !== 'approved') return 'Set up';
   const parts = [
     [s.apps, 'app', 'apps'],

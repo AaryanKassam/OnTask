@@ -5,7 +5,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 import * as alerts from './alerts.ts';
 import { fmtDur } from './format.ts';
 import * as lock from './lock.ts';
@@ -65,6 +65,8 @@ interface Data {
   session: Session | null;
   startedHere: string | null; // id of a session this phone started, wherever it runs
   declinedId: string | null; // "Not now" for this computer session
+  lastLink: string | null; // the pairing link last acted on
+  scanned: PairingLink | null; // a scanned code waiting for a tap on Pair
   thoughts: Thought[];
   finished: Finished | null; // the session that ended last, until dismissed
   history: Finished[];
@@ -89,6 +91,8 @@ const DEFAULT_SETTINGS: Settings = {
   latentAutoStart: false,
 };
 export const MAX_BLOCKS = 8;
+const NO_TASK = 'Focus'; // shown when none was given; Chrome asks what it is
+export const DEFAULT_NAME = Platform.OS === 'android' ? 'My Android phone' : 'My iPhone';
 const KEY = 'ontask.phone';
 const GRACE_MS = 15_000; // shorter trips away are a glance, not a pickup
 const LEAVE_IDS = ['leave-1', 'leave-2'];
@@ -101,6 +105,8 @@ let data: Data = {
   session: null,
   startedHere: null,
   declinedId: null,
+  lastLink: null,
+  scanned: null,
   thoughts: [],
   finished: null,
   history: [],
@@ -113,10 +119,11 @@ let data: Data = {
 let appActive = AppState.currentState === 'active';
 let notifiedId: string | null = null;
 let lastPhase: string | null = null;
+let sharedId: string | null = null; // the session of ours Chrome has been given
 let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
-const SAVED = ['settings', 'session', 'startedHere', 'declinedId', 'thoughts', 'finished', 'history'] as const;
+const SAVED = ['settings', 'session', 'startedHere', 'declinedId', 'lastLink', 'thoughts', 'finished', 'history'] as const;
 
 function commit(patch: Partial<Data>) {
   data = { ...data, ...patch };
@@ -185,6 +192,13 @@ function setSession(session: Session | null, patch: Partial<Data> = {}) {
   lock.apply(next);
   if (!lock.canLock) alerts.scheduleSession(next, data.settings.sound);
   if (!next) lastPhase = null;
+  reportFollowing();
+}
+
+// So Chrome can show which phones are in the session.
+function reportFollowing() {
+  const s = data.session;
+  sync.send({ type: 'following', id: s && s.source !== 'latent' ? s.id : null });
 }
 
 function finish(at = Date.now()) {
@@ -246,7 +260,7 @@ export function start(task: string) {
   const blocks = Math.min(MAX_BLOCKS, Math.max(1, settings.blocks));
   const session: Session = {
     id: `phone-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-    task: task.trim() || 'Focus',
+    task: task.trim() || NO_TASK,
     source: settings.latent ? 'latent' : 'phone',
     startedAt: now,
     segments: plan.buildSegments(rhythm, blocks, now),
@@ -264,13 +278,23 @@ export function start(task: string) {
     // Notifications asked for before permission was given are dropped.
     if (ok && !lock.canLock && data.session?.id === session.id) alerts.scheduleSession(data.session, data.settings.sound);
   });
-  // With Chrome connected, it runs the timer and watches the screen too. A
-  // Latent session stays here: its clock stops and starts with Latent.
-  if (!settings.latent && remote.status === 'connected' && data.active) {
-    const first = session.segments[0];
-    const timer = { kind: 'phone', phase: 'focus', phaseStartedAt: first.start, endsAt: first.end, blocksDone: 0, isLong: false, ...rhythm, blocks };
-    sync.send({ type: 'session-start', session: { id: session.id, task: session.task, startedAt: now, timer } });
-  }
+  if (remote.status === 'connected') share();
+}
+
+// Start our session in Chrome too: it then runs the timer and watches the
+// screen. If the computer wasn't in reach yet, this happens when it is, from
+// wherever the session has got to. A Latent session stays here, since its
+// clock stops and starts with Latent.
+function share() {
+  const s = data.session;
+  if (!s || s.source !== 'phone' || !data.active || sharedId === s.id) return;
+  const now = Date.now();
+  const { phase, index } = plan.statusAt(s, now);
+  if (phase !== 'focus' && phase !== 'break') return;
+  sharedId = s.id;
+  const g = s.segments[index];
+  const timer = { kind: 'phone', phase, phaseStartedAt: g.start, endsAt: g.end, blocksDone: phase === 'break' ? g.block : g.block - 1, isLong: g.long, ...rhythmOf(data.settings), blocks: s.blocks };
+  sync.send({ type: 'session-start', session: { id: s.id, task: s.task === NO_TASK ? '' : s.task, startedAt: s.startedAt, timer } });
 }
 
 // Chrome runs the timer of a shared session, so ask it. Out of reach, do it here.
@@ -350,10 +374,12 @@ const syncHandlers: sync.SyncHandlers = {
     if (data.remote.status === status && data.remote.detail === detail) return;
     commit({ remote: { status, detail, hub: status === 'connected' ? data.remote.hub : null } });
   },
-  onState(hub) {
+  onState(hub, isWelcome) {
     commit({ remote: { status: 'connected', detail: '', hub } });
     const s = hub.session;
     const mine = data.session;
+    if (isWelcome) reportFollowing();
+    if (!s) share();
     if (mine && s && s.id === mine.id) {
       // Only when the timer or task moved: this arrives on every screen check too.
       const next = plan.fromComputer(s);
@@ -427,10 +453,25 @@ export function pairingLinkFromUrl(raw: string): PairingLink | null {
   return parsePairingLink(Object.fromEntries(new URLSearchParams(query)));
 }
 
+// A scanned code. Scanning is the go-ahead, so a phone with no computer pairs
+// at once. It waits for a tap when that would replace a computer, or when it's
+// an old launch link coming round again after the app reloads.
+// Returns whether there's something to show on the pairing screen.
+export function takeLink(link: PairingLink, fresh: boolean): boolean {
+  const key = JSON.stringify(link);
+  const seen = !fresh && key === data.lastLink;
+  if (seen && (data.settings.computer || data.pairing)) return false;
+  commit({ lastLink: key });
+  if (isSameComputer(link)) refreshAddress(link);
+  else if (seen || data.settings.computer) commit({ scanned: link });
+  else pairWith(link, DEFAULT_NAME);
+  return true;
+}
+
 export function pairWith(link: PairingLink, phoneName: string) {
   // Pairing with a new computer replaces the old one.
   if (data.session?.source === 'computer') finish();
-  commit({ settings: { ...data.settings, computer: null }, pairing: { ...link, phoneName: phoneName.trim() || 'My phone' }, notice: null });
+  commit({ settings: { ...data.settings, computer: null }, pairing: { ...link, phoneName: phoneName.trim() || 'My phone' }, scanned: null, notice: null });
   configureSync();
 }
 
@@ -463,6 +504,7 @@ export function unpair() {
 
 // --- thoughts and summary ---------------------------------------------------
 
+export const dropScanned = () => commit({ scanned: null });
 export const dismissSummary = () => commit({ finished: null });
 export const parkThought = (text: string) => commit({ thoughts: [...data.thoughts, { at: Date.now(), text, done: false }] });
 export const toggleThought = (at: number) => commit({ thoughts: data.thoughts.map((t) => (t.at === at ? { ...t, done: !t.done } : t)) });

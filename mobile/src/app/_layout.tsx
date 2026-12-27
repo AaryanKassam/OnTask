@@ -7,10 +7,12 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { load, onAppStateChange, tick, useData } from '@/lib/store';
 import { font, useColors } from '@/lib/theme';
+import { usePairingLink } from '@/lib/usePairingLink';
 
 // Keeps the session moving, and watches the app going to the background.
-function Engine() {
-  const { session } = useData();
+function Engine({ ready }: { ready: boolean }) {
+  const { session, loaded } = useData();
+  usePairingLink(ready && loaded);
   const running = !!session;
 
   useEffect(() => {
@@ -34,7 +36,6 @@ export default function RootLayout() {
   const modal = { presentation: 'modal' as const, headerShown: true };
   return (
     <>
-      <Engine />
       {fonts || fontError ? (
         <Stack
           screenOptions={{
@@ -54,6 +55,8 @@ export default function RootLayout() {
           <Stack.Screen name="latent" options={{ ...modal, title: 'Latent' }} />
         </Stack>
       ) : null}
+      {/* After the Stack, so there's somewhere to go when a link arrives. */}
+      <Engine ready={fonts || !!fontError} />
     </>
   );
 }

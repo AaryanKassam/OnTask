@@ -1,15 +1,15 @@
-// Pair this phone with a computer, once. The code in Chrome opens this screen
-// with everything filled in; all that's left is naming the phone.
+// Pair this phone with a computer, once. Scanning the code in Chrome does it
+// all; the phone can be renamed there afterwards.
 
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import Constants from 'expo-constants';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Linking, Platform, View } from 'react-native';
+import { ActivityIndicator, Linking, View } from 'react-native';
 import { Button, Field, Page, Txt, useTone } from '@/components/ui';
 import * as store from '@/lib/store';
 import { radius, space } from '@/lib/theme';
 
-const DEFAULT_NAME = Platform.OS === 'android' ? 'My Android phone' : 'My iPhone';
 const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 export default function PairScreen() {
@@ -32,23 +32,25 @@ function Step({ title, text, children, footer }: { title: string; text?: string;
 
 function Pair({ initial }: { initial: store.PairingLink | null }) {
   const t = useTone();
-  const { pairing, remote, settings } = store.useData();
-  const known = !!initial && store.isSameComputer(initial);
-  const [link, setLink] = useState(initial);
-  const [name, setName] = useState(settings.computer?.phoneName ?? DEFAULT_NAME);
+  const { pairing, remote, settings, scanned } = store.useData();
+  const [chosen, setLink] = useState<store.PairingLink | null>(null);
+  const link = chosen ?? scanned;
+  const [name, setName] = useState(settings.computer?.phoneName ?? store.DEFAULT_NAME);
   const [mode, setMode] = useState<'scan' | 'type'>('scan');
 
-  // Scanned again by a phone that's already paired: note the address and go.
+  // The router brought the link here itself.
+  const arrived = initial ? JSON.stringify(initial) : null;
   useEffect(() => {
-    if (!initial || !known) return;
-    store.refreshAddress(initial);
-    router.replace('/');
-  }, [initial, known]);
+    if (!arrived) return;
+    store.takeLink(JSON.parse(arrived), false);
+    router.setParams({ h: undefined, i: undefined, p: undefined, c: undefined, n: undefined });
+  }, [arrived]);
 
   if (pairing) {
     const failed = remote.status === 'error' || remote.status === 'disconnected';
     const startOver = () => {
       store.cancelPairing();
+      store.dropScanned();
       setLink(null);
     };
     if (!failed) {
@@ -74,8 +76,8 @@ function Pair({ initial }: { initial: store.PairingLink | null }) {
   if (link) {
     return (
       <Step
-        title="Name this phone"
-        text={`It shows up in Chrome on ${link.computerName}.`}
+        title={`Pair with ${link.computerName}`}
+        text={settings.computer ? `This replaces ${settings.computer.name}.` : 'This is the name you’ll see in Chrome.'}
         footer={
           <>
             <Button
@@ -86,16 +88,17 @@ function Pair({ initial }: { initial: store.PairingLink | null }) {
                 setLink(null);
               }}
             />
-            <Button kind="secondary" title="Cancel" onPress={leave} />
+            <Button kind="secondary" title="Cancel" onPress={() => { store.dropScanned(); leave(); }} />
           </>
         }
       >
-        <Field label="Phone name" big value={name} onChangeText={setName} placeholder={DEFAULT_NAME} maxLength={40} selectTextOnFocus />
+        <Field label="Phone name" big value={name} onChangeText={setName} placeholder={store.DEFAULT_NAME} maxLength={40} selectTextOnFocus />
       </Step>
     );
   }
 
-  return mode === 'scan' ? <Scanner onLink={setLink} onType={() => setMode('type')} /> : <Manual onLink={setLink} onScan={() => setMode('scan')} />;
+  const scan = (l: store.PairingLink) => (settings.computer ? setLink(l) : store.pairWith(l, store.DEFAULT_NAME));
+  return mode === 'scan' ? <Scanner onLink={scan} onType={() => setMode('type')} /> : <Manual onLink={scan} onScan={() => setMode('scan')} />;
 }
 
 const WHERE = 'In Chrome, click OnTask, then Phone.';
@@ -144,8 +147,11 @@ function Scanner({ onLink, onType }: { onLink: (l: store.PairingLink) => void; o
   );
 }
 
+// In Expo Go the app itself comes from the computer, so its address is known.
+const servedFrom = /^\d+\.\d+\.\d+\.\d+/.exec(Constants.expoConfig?.hostUri ?? '')?.[0] ?? '';
+
 function Manual({ onLink, onScan }: { onLink: (l: store.PairingLink) => void; onScan: () => void }) {
-  const [host, setHost] = useState('');
+  const [host, setHost] = useState(servedFrom === '127.0.0.1' ? '' : servedFrom);
   const [code, setCode] = useState('');
   const next = () => {
     const h = host.trim();
@@ -158,7 +164,7 @@ function Manual({ onLink, onScan }: { onLink: (l: store.PairingLink) => void; on
       text={`${WHERE} The address and code are under the QR code.`}
       footer={
         <>
-          <Button title="Next" disabled={!host.trim() || !code.trim()} onPress={next} />
+          <Button title="Pair" disabled={!host.trim() || !code.trim()} onPress={next} />
           <Button kind="secondary" title="Scan instead" onPress={onScan} />
         </>
       }
