@@ -26,6 +26,7 @@ export async function setupAlerts(): Promise<void> {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync(CHANNEL, {
         name: 'Focus alerts',
+        // eslint-disable-next-line import/namespace -- re-exported through `export *`, which the rule can't follow
         importance: Notifications.AndroidImportance.HIGH,
         sound: 'default',
         vibrationPattern: [0, 200, 120, 200],

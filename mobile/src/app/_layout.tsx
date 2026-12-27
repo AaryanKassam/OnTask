@@ -42,6 +42,7 @@ export default function RootLayout() {
             contentStyle: { backgroundColor: t.paper },
             headerStyle: { backgroundColor: t.paper },
             headerShadowVisible: false,
+            headerTransparent: false,
             headerTintColor: t.ink,
             headerTitleStyle: { fontFamily: font.bold, fontSize: 17 },
           }}
