@@ -1,71 +1,57 @@
-import { useState } from 'react';
-import { Platform } from 'react-native';
-import { LockSteps } from '@/components/LockSteps';
-import { Body, Button, Card, Label, Row, Screen, Toggle } from '@/components/ui';
 import { router } from 'expo-router';
+import { Alert, Linking, Platform, View } from 'react-native';
+import { Button, LinkRow, Page, Rows, SwitchRow, Txt } from '@/components/ui';
+import * as lock from '@/lib/lock';
 import { unpair, updateSettings, useData } from '@/lib/store';
+import { space } from '@/lib/theme';
+
+const PRIVACY_URL = 'https://github.com/AaryanKassam/OnTask/blob/main/docs/PRIVACY.md';
 
 export default function SettingsScreen() {
-  const { loaded } = useData();
-  return loaded ? <SettingsForm /> : <Screen>{null}</Screen>;
-}
-
-function SettingsForm() {
-  const { settings, remote } = useData();
-  const [confirm, setConfirm] = useState(false);
+  const { settings, remote, active, lock: lockStatus } = useData();
   const c = settings.computer;
-  const hub = remote.hub;
+
+  const confirmUnpair = () => {
+    if (!c) return;
+    if (Platform.OS === 'web') return unpair();
+    Alert.alert(`Unpair from ${c.name}?`, 'You’d scan its code to pair again.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Unpair', style: 'destructive', onPress: unpair },
+    ]);
+  };
+
+  const link = remote.status !== 'connected' ? 'Not in reach. It reconnects when Chrome is open on the same Wi-Fi.' : active ? 'Connected' : 'Connected, but switched off for this phone in Chrome.';
 
   return (
-    <Screen>
-      <Card>
-        <Label>Your computer</Label>
-        {c ? (
-          <>
-            <Body style={{ fontWeight: '600' }}>{c.name}</Body>
-            <Body muted style={{ fontSize: 13 }}>
-              This phone is “{c.phoneName}”. {remote.status === 'connected' ? 'Connected.' : 'Not connected right now. It reconnects on its own when Chrome is open on the computer and you’re on the same Wi-Fi.'}
-              {hub ? ` Screen watching ${['watching', 'idle'].includes(hub.watcher.status) ? 'on' : 'off'}.` : ''}
-            </Body>
-            {confirm ? (
-              <Row>
-                <Button
-                  flex
-                  title="Unpair"
-                  onPress={() => {
-                    setConfirm(false);
-                    unpair();
-                  }}
-                />
-                <Button flex kind="secondary" title="Cancel" onPress={() => setConfirm(false)} />
-              </Row>
-            ) : (
-              <Button kind="secondary" title="Unpair this phone" onPress={() => setConfirm(true)} />
-            )}
-          </>
-        ) : (
-          <>
-            <Body muted>Not paired.</Body>
-            <Button title="Pair with your computer" onPress={() => router.push('/pair')} />
-          </>
-        )}
-      </Card>
-
-      <Card>
-        <Label>Alerts</Label>
-        <Toggle label="Sounds" value={settings.sound} onValueChange={(sound) => updateSettings({ sound })} />
-        <Toggle label="Vibration" value={settings.vibration} onValueChange={(vibration) => updateSettings({ vibration })} />
-        <Toggle label="Keep the screen on during focus" value={settings.keepAwake} onValueChange={(keepAwake) => updateSettings({ keepAwake })} />
-      </Card>
-
-      <Card>
-        <Label>{Platform.OS === 'android' ? 'Lock your phone to OnTask (app pinning)' : 'Lock your phone to OnTask (Guided Access)'}</Label>
-        <LockSteps />
-      </Card>
-
-      <Body muted style={{ fontSize: 13 }}>
-        Everything stays on your phone and your own computer. Nothing is sent to any online service.
-      </Body>
-    </Screen>
+    <Page modal>
+      <View style={{ gap: space.l }}>
+        <Rows title="Computer">
+          {c ? (
+            <View style={{ paddingVertical: space.m, gap: space.m }}>
+              <View>
+                <Txt as="strong">{c.name}</Txt>
+                <Txt muted>{link}</Txt>
+              </View>
+              <Button kind="secondary" title="Unpair" onPress={confirmUnpair} />
+            </View>
+          ) : (
+            <LinkRow label="Pair with Chrome on your Mac" onPress={() => router.push('/pair')} />
+          )}
+        </Rows>
+        <Rows title="Sessions">
+          <LinkRow label="App lock" value={lock.describe(lockStatus)} onPress={() => router.push('/locking')} />
+          <LinkRow label="Latent" value={settings.latent ? 'On' : 'Off'} onPress={() => router.push('/latent')} />
+          <SwitchRow label="Keep the screen on" value={settings.keepAwake} onChange={(keepAwake) => updateSettings({ keepAwake })} />
+          {lock.isReady(lockStatus) ? null : <SwitchRow label="Remind me when I leave" value={settings.leaveReminder} onChange={(leaveReminder) => updateSettings({ leaveReminder })} />}
+        </Rows>
+        <Rows title="Alerts">
+          <SwitchRow label="Sound" value={settings.sound} onChange={(sound) => updateSettings({ sound })} />
+          <SwitchRow label="Vibration" value={settings.vibration} onChange={(vibration) => updateSettings({ vibration })} />
+        </Rows>
+        <Rows>
+          <LinkRow label="Privacy" onPress={() => Linking.openURL(PRIVACY_URL).catch(() => {})} />
+        </Rows>
+      </View>
+    </Page>
   );
 }

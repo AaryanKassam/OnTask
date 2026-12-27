@@ -1,14 +1,16 @@
-// Phone app state. The computer is in charge: the Chrome extension sets the
-// task and the timer, and the phone follows along once you join. The phone
-// keeps your parked thoughts, chimes at breaks, and tells the computer when
-// you pick it up mid-block.
+// Phone app state. There is at most one session: one started here, one run
+// alongside Latent, or the computer's, which this phone follows. plan.ts says
+// what a session means at any moment; this file decides which one it is, and
+// passes it to the lock and the notifications.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import * as alerts from './alerts.ts';
 import { fmtDur } from './format.ts';
-import { appById, openApp, type OnTaskApp } from './ontaskApps.ts';
+import * as lock from './lock.ts';
+import * as plan from './plan.ts';
+import type { Rhythm, RhythmId, Session } from './plan.ts';
 import * as sync from './sync.ts';
 
 // The computer this phone is paired with. Saved once at pairing, then kept
@@ -35,8 +37,13 @@ export interface Settings {
   sound: boolean;
   vibration: boolean;
   keepAwake: boolean;
-  lockTipSeen: boolean;
-  ontaskApps: string[]; // ids from ONTASK_APPS you allow yourself during a session
+  leaveReminder: boolean; // "Still on task?" when apps can't be locked
+  rhythm: RhythmId;
+  customFocusMin: number;
+  customBreakMin: number;
+  blocks: number;
+  latent: boolean; // sessions started here run alongside Latent
+  latentAutoStart: boolean; // opening Latent starts one
 }
 
 export interface Thought {
@@ -45,55 +52,77 @@ export interface Thought {
   done: boolean;
 }
 
+export interface Finished {
+  task: string;
+  focusedMs: number;
+  endedAt: number;
+}
+
 interface Data {
   loaded: boolean;
   settings: Settings;
   remote: { status: sync.SyncStatus; detail: string; hub: sync.HubState | null };
-  joinedId: string | null; // the computer's session this phone is following
-  declinedId: string | null; // "Not now" for this session
+  session: Session | null;
+  startedHere: string | null; // id of a session this phone started, wherever it runs
+  declinedId: string | null; // "Not now" for this computer session
   thoughts: Thought[];
-  pickups: number;
+  finished: Finished | null; // the session that ended last, until dismissed
+  history: Finished[];
   awaySince: number | null;
-  lastEnded: { task: string; thoughts: Thought[]; pickups: number } | null;
   pairing: (PairingLink & { phoneName: string }) | null; // pairing in progress
   notice: string | null; // e.g. "unpaired on your computer"
-  active: boolean; // switched on in Chrome's Devices tab
-  lastOnTaskApp: string | null; // the OnTask App you were last sent to
+  active: boolean; // switched on in Chrome
+  lock: lock.LockStatus | null;
 }
 
-const DEFAULT_SETTINGS: Settings = { computer: null, sound: true, vibration: true, keepAwake: true, lockTipSeen: false, ontaskApps: [] };
+const DEFAULT_SETTINGS: Settings = {
+  computer: null,
+  sound: true,
+  vibration: true,
+  keepAwake: true,
+  leaveReminder: true,
+  rhythm: 'pomodoro',
+  customFocusMin: 30,
+  customBreakMin: 5,
+  blocks: 4,
+  latent: false,
+  latentAutoStart: false,
+};
+export const MAX_BLOCKS = 8;
 const KEY = 'ontask.phone';
 const GRACE_MS = 15_000; // shorter trips away are a glance, not a pickup
 const LEAVE_IDS = ['leave-1', 'leave-2'];
+const HISTORY_LIMIT = 100;
 
 let data: Data = {
   loaded: false,
   settings: DEFAULT_SETTINGS,
   remote: { status: 'off', detail: '', hub: null },
-  joinedId: null,
+  session: null,
+  startedHere: null,
   declinedId: null,
   thoughts: [],
-  pickups: 0,
+  finished: null,
+  history: [],
   awaySince: null,
-  lastEnded: null,
   pairing: null,
   notice: null,
   active: true,
-  lastOnTaskApp: null,
+  lock: null,
 };
-// Set just before OnTask opens one of your OnTask Apps, so leaving for it
-// isn't treated as picking up the phone.
-let openingOnTaskAppAt = 0;
 let appActive = AppState.currentState === 'active';
 let notifiedId: string | null = null;
 let lastPhase: string | null = null;
+let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
+
+const SAVED = ['settings', 'session', 'startedHere', 'declinedId', 'thoughts', 'finished', 'history'] as const;
 
 function commit(patch: Partial<Data>) {
   data = { ...data, ...patch };
   listeners.forEach((l) => l());
-  const { settings, joinedId, declinedId, thoughts, pickups, lastEnded, lastOnTaskApp } = data;
-  AsyncStorage.setItem(KEY, JSON.stringify({ settings, joinedId, declinedId, thoughts, pickups, lastEnded, lastOnTaskApp })).catch(() => {});
+  if (!data.loaded) return; // never overwrite what's saved before reading it
+  if (SAVED.some((k) => k in patch)) AsyncStorage.setItem(KEY, JSON.stringify(Object.fromEntries(SAVED.map((k) => [k, data[k]])))).catch(() => {});
 }
 
 export function useData(): Data {
@@ -107,34 +136,70 @@ export function useData(): Data {
   );
 }
 
-export async function load() {
-  let saved: Partial<Omit<Data, 'settings'>> & { settings?: Partial<Settings> } = {};
-  try {
-    saved = JSON.parse((await AsyncStorage.getItem(KEY)) ?? '{}');
-  } catch {
-    // start fresh
-  }
-  data = {
-    ...data,
-    ...saved,
-    loaded: true,
-    // Older versions saved an address and code instead of a pairing; those
-    // fields are dropped and the phone pairs once more.
-    settings: { ...DEFAULT_SETTINGS, ...saved.settings },
-    pairing: null,
-    notice: null,
-    remote: { status: 'off', detail: '', hub: null },
-    awaySince: null,
-  };
-  listeners.forEach((l) => l());
-  await alerts.setupAlerts();
-  configureSync();
+export function load(): Promise<void> {
+  loading ??= (async () => {
+    let saved: Partial<Data> = {};
+    try {
+      saved = JSON.parse((await AsyncStorage.getItem(KEY)) ?? '{}');
+    } catch {
+      // start fresh
+    }
+    const known = Object.fromEntries(SAVED.filter((k) => saved[k] !== undefined).map((k) => [k, saved[k]]));
+    data = { ...data, ...known, settings: { ...DEFAULT_SETTINGS, ...saved.settings }, lock: lock.readStatus() };
+    await alerts.setupAlerts().catch(() => {});
+    commit({ loaded: true });
+    catchUp();
+    configureSync();
+  })();
+  return loading;
 }
 
-const currentSession = () => data.remote.hub?.session ?? null;
-export function joinedSession() {
-  const s = currentSession();
-  return s && s.id === data.joinedId ? s : null;
+// --- the session ------------------------------------------------------------
+
+export function rhythmOf(s: Settings): Rhythm {
+  if (s.rhythm === 'custom') return { focusMin: s.customFocusMin, breakMin: s.customBreakMin, longMin: s.customBreakMin * 3, longEvery: 4 };
+  return plan.RHYTHMS[s.rhythm] ?? plan.RHYTHMS.pomodoro;
+}
+
+const minutes = (ms: number) => Math.max(1, Math.round(ms / 60_000));
+
+// What the notifications say at each turn.
+function withNotes(s: Session): Session {
+  const open = lock.isReady(data.lock) ? ' Your apps are open.' : '';
+  const segments = s.segments.map((g, i) => ({
+    ...g,
+    note:
+      i === 0
+        ? undefined
+        : g.phase === 'break'
+          ? { title: g.long ? 'Long break' : 'Break', body: `${minutes(g.end - g.start)} minutes.${open}` }
+          : { title: 'Break’s over', body: s.source === 'latent' ? `Open Latent to start block ${g.block}.` : `Back to ${s.task}.` },
+  }));
+  return { ...s, segments, endNote: s.blocks ? { title: 'Session done', body: `${s.task}.${open}` } : undefined };
+}
+
+// The one way the session changes: saved, locked and scheduled together.
+function setSession(session: Session | null, patch: Partial<Data> = {}) {
+  const next = session && withNotes(session);
+  commit({ ...patch, session: next });
+  lock.apply(next);
+  if (!lock.canLock) alerts.scheduleSession(next, data.settings.sound);
+  if (!next) lastPhase = null;
+}
+
+function finish(at = Date.now()) {
+  const s = data.session;
+  if (!s) return;
+  const endedAt = Math.min(at, plan.endsAt(s));
+  const focusedMs = plan.focusedMs(s, endedAt);
+  alerts.cancel(...LEAVE_IDS);
+  // Opened Latent for a moment, or changed your mind: not worth a summary.
+  if (focusedMs < 60_000) {
+    setSession(null, { startedHere: null, awaySince: null });
+    return;
+  }
+  const finished = { task: s.task, focusedMs, endedAt };
+  setSession(null, { finished, history: [finished, ...data.history].slice(0, HISTORY_LIMIT), startedHere: null, awaySince: null });
 }
 
 function alertUser() {
@@ -142,53 +207,172 @@ function alertUser() {
   if (data.settings.vibration) alerts.buzz();
 }
 
-const notify = (id: string, at: number, title: string, body: string) => alerts.scheduleAt(id, at, title, body, data.settings.sound);
-
-// Notifications for the end of the current phase, so the phone chimes at
-// break time even when OnTask is in the background.
-function syncPhaseAlert() {
-  const s = joinedSession();
-  const t = s?.timer;
-  if (!s || !t || t.endsAt === null) {
-    alerts.cancel('phase');
+// Called every second while the app is open, and when it comes back.
+export function tick(now = Date.now()) {
+  if (data.session?.source === 'latent') followLatent();
+  const s = data.session;
+  if (!s) return;
+  const { phase, index } = plan.statusAt(s, now);
+  if (phase === 'over') {
+    if (appActive && lastPhase) alertUser();
+    finish(now);
     return;
   }
-  if (t.phase === 'focus') notify('phase', t.endsAt, 'Break time', 'Block done. TikTok, YouTube, Instagram and X are a tap away in OnTask.');
-  else notify('phase', t.endsAt, 'Break’s over', `Back to ${s.task}.`);
+  const key = `${phase}:${index}`;
+  if (lastPhase && key !== lastPhase && appActive && phase !== 'paused') alertUser();
+  lastPhase = key;
 }
 
-const phaseKey = (t: sync.HubTimer | null | undefined) => (t ? `${t.phase}:${t.blocksDone}` : null);
+// The automation can report Latent closing a moment after OnTask is in front.
+function followLatent() {
+  const running = lock.runningSession();
+  const s = data.session;
+  if (running && s && running.id === s.id && (running.latentClosedAt !== s.latentClosedAt || plan.endsAt(running) !== plan.endsAt(s))) commit({ session: running });
+}
+
+// iOS may have moved the session on, or started one, while we were asleep.
+function catchUp() {
+  const running = lock.runningSession();
+  if (running && (running.id !== data.session?.id || running.source === 'latent')) commit({ session: running });
+  commit({ lock: lock.readStatus() });
+  lastPhase = null; // whatever changed while away was already announced
+  tick();
+}
+
+export function start(task: string) {
+  const { settings, remote } = data;
+  const now = Date.now();
+  const rhythm = rhythmOf(settings);
+  const blocks = Math.min(MAX_BLOCKS, Math.max(1, settings.blocks));
+  const session: Session = {
+    id: `phone-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    task: task.trim() || 'Focus',
+    source: settings.latent ? 'latent' : 'phone',
+    startedAt: now,
+    segments: plan.buildSegments(rhythm, blocks, now),
+    blocks,
+    openEnded: false,
+    auto: false,
+    // When Latent tells us it's open, wait for that, so both clocks start together.
+    latentClosedAt: settings.latent && data.lock?.latentSeen ? now : null,
+  };
+  setSession(session, { startedHere: session.id, thoughts: data.thoughts.filter((t) => !t.done), finished: null });
+  lastPhase = null;
+  tick(now);
+  if (settings.vibration) alerts.buzz('lock');
+  alerts.ensureNotificationPermission().then((ok) => {
+    // Notifications asked for before permission was given are dropped.
+    if (ok && !lock.canLock && data.session?.id === session.id) alerts.scheduleSession(data.session, data.settings.sound);
+  });
+  // With Chrome connected, it runs the timer and watches the screen too. A
+  // Latent session stays here: its clock stops and starts with Latent.
+  if (!settings.latent && remote.status === 'connected' && data.active) {
+    const first = session.segments[0];
+    const timer = { kind: 'phone', phase: 'focus', phaseStartedAt: first.start, endsAt: first.end, blocksDone: 0, isLong: false, ...rhythm, blocks };
+    sync.send({ type: 'session-start', session: { id: session.id, task: session.task, startedAt: now, timer } });
+  }
+}
+
+// Chrome runs the timer of a shared session, so ask it. Out of reach, do it here.
+function control(action: 'break' | 'skip') {
+  const s = data.session;
+  if (!s) return;
+  if (s.source === 'computer' && data.remote.status === 'connected' && data.remote.hub?.devices.extension) sync.send({ type: 'control', action });
+  else {
+    setSession(plan.cutShort(s, Date.now()));
+    lastPhase = null; // they pressed the button; no need to chime
+    tick();
+  }
+}
+export const takeBreak = () => control('break');
+export const skipBreak = () => control('skip');
+
+// End the session. One the computer started carries on there without us.
+export function end() {
+  const s = data.session;
+  if (!s) return;
+  if (data.startedHere === s.id) sync.send({ type: 'session-end', id: s.id });
+  commit({ declinedId: s.id }); // don't offer it straight back
+  finish();
+}
+
+const computerSession = () => (data.active ? (data.remote.hub?.session ?? null) : null);
+
+export function follow() {
+  const s = computerSession();
+  if (!s) return;
+  setSession(plan.fromComputer(s), { declinedId: null, finished: null, thoughts: data.thoughts.filter((t) => !t.done) });
+  lastPhase = null;
+  tick();
+  if (data.settings.vibration) alerts.buzz('lock');
+  alerts.ensureNotificationPermission();
+}
+
+export const decline = () => commit({ declinedId: computerSession()?.id ?? null });
+
+// The computer's session, when there's one to offer.
+export function offered(d: Data) {
+  const s = d.active && d.remote.status === 'connected' ? d.remote.hub?.session : null;
+  return s && !d.session && s.id !== d.declinedId ? s : null;
+}
+
+// --- locking and Latent -----------------------------------------------------
+
+export async function setUpLock() {
+  if (data.lock?.access !== 'approved') await lock.requestAccess();
+  commit({ lock: lock.readStatus() });
+  if (data.lock?.access === 'approved') await chooseApps();
+}
+
+export async function chooseApps() {
+  await lock.pickApps();
+  commit({ lock: lock.readStatus() });
+}
+
+// What iOS starts by itself when Latent opens.
+function shareLatentPlan() {
+  const { settings } = data;
+  if (!settings.latent || !settings.latentAutoStart) return lock.setLatentPlan(null);
+  lock.setLatentPlan(
+    withNotes({ id: 'plan', task: 'Latent session', source: 'latent', startedAt: 0, segments: plan.buildSegments(rhythmOf(settings), settings.blocks, 0), blocks: settings.blocks, openEnded: false, auto: true, latentClosedAt: null }),
+  );
+}
+
+export function updateSettings(patch: Partial<Omit<Settings, 'computer'>>) {
+  commit({ settings: { ...data.settings, ...patch } });
+  shareLatentPlan();
+}
 
 // --- link to the computer ---------------------------------------------------
 
 const syncHandlers: sync.SyncHandlers = {
   onStatus(status, detail) {
+    if (data.remote.status === status && data.remote.detail === detail) return;
     commit({ remote: { status, detail, hub: status === 'connected' ? data.remote.hub : null } });
   },
   onState(hub) {
     commit({ remote: { status: 'connected', detail: '', hub } });
     const s = hub.session;
-    if (!s) {
-      if (data.joinedId) finish();
+    const mine = data.session;
+    if (mine && s && s.id === mine.id) {
+      // Only when the timer or task moved: this arrives on every screen check too.
+      const next = plan.fromComputer(s);
+      const outline = (x: Session) => JSON.stringify([x.task, x.source, x.blocks, x.segments.map((g) => [g.phase, g.start, g.end])]);
+      if (outline(next) !== outline(mine)) setSession(next);
+      tick();
       return;
     }
-    if (s.id === data.joinedId) {
-      // Chime when the computer's timer moves between focus and break.
-      const phase = phaseKey(s.timer);
-      if (lastPhase && phase && phase !== lastPhase && appActive) alertUser();
-      lastPhase = phase;
-      syncPhaseAlert();
-      return;
-    }
-    // A new session on the computer. In the app, the screen offers to join;
-    // in the background, a notification does.
-    if (s.id !== data.declinedId && s.id !== notifiedId) {
+    // It ended while we were out of touch, or Chrome moved on to another.
+    if (mine?.source === 'computer') finish();
+    if (s && data.active && s.id !== data.declinedId && s.id !== notifiedId) {
       notifiedId = s.id;
-      if (!appActive) alerts.notifyNow('You started OnTask on your computer', `“${s.task}”. Open OnTask to follow along on your phone.`, data.settings.sound);
+      if (!appActive && !data.session) alerts.notifyNow('OnTask is running on your computer', `Open to follow “${s.task}”.`, data.settings.sound);
     }
   },
   onSessionEnded({ id }) {
-    if (id === data.joinedId) finish();
+    if (id !== data.session?.id) return;
+    if (appActive) alertUser();
+    finish();
   },
   onPaired(token, phone) {
     const p = data.pairing;
@@ -207,12 +391,13 @@ const syncHandlers: sync.SyncHandlers = {
   onYou(you) {
     const c = data.settings.computer;
     const settings = c && c.phoneName !== you.name ? { ...data.settings, computer: { ...c, phoneName: you.name } } : data.settings;
-    // Switched off in Chrome: stop following any session.
-    commit({ settings, active: you.active, ...(you.active ? {} : { joinedId: null }) });
-    if (!you.active) alerts.cancel('phase', ...LEAVE_IDS);
+    commit({ settings, active: you.active });
+    // Switched off in Chrome: stop following its session.
+    if (!you.active && data.session?.source === 'computer') finish();
   },
   onForgotten() {
-    commit({ settings: { ...data.settings, computer: null }, joinedId: null, notice: 'This phone was unpaired on your computer. Pair it again to reconnect.' });
+    if (data.session?.source === 'computer') finish();
+    commit({ settings: { ...data.settings, computer: null }, notice: 'This phone was unpaired on your computer.' });
     syncHandlers.onStatus('off', '');
   },
 };
@@ -244,7 +429,8 @@ export function pairingLinkFromUrl(raw: string): PairingLink | null {
 
 export function pairWith(link: PairingLink, phoneName: string) {
   // Pairing with a new computer replaces the old one.
-  commit({ settings: { ...data.settings, computer: null }, joinedId: null, pairing: { ...link, phoneName: phoneName.trim() || 'My phone' }, notice: null });
+  if (data.session?.source === 'computer') finish();
+  commit({ settings: { ...data.settings, computer: null }, pairing: { ...link, phoneName: phoneName.trim() || 'My phone' }, notice: null });
   configureSync();
 }
 
@@ -269,95 +455,60 @@ export function cancelPairing() {
 
 // Unpair this phone. The computer forgets its key too.
 export function unpair() {
+  if (data.session?.source === 'computer') finish();
   sync.send({ type: 'forget' });
-  commit({ settings: { ...data.settings, computer: null }, joinedId: null, pairing: null });
+  commit({ settings: { ...data.settings, computer: null }, pairing: null });
   setTimeout(configureSync, 300); // let the forget message go out first
 }
 
-// --- actions ----------------------------------------------------------------
+// --- thoughts and summary ---------------------------------------------------
 
-export function join() {
-  const s = currentSession();
-  if (!s) return;
-  lastPhase = phaseKey(s.timer);
-  commit({ joinedId: s.id, declinedId: null, thoughts: [], pickups: 0, lastEnded: null });
-  syncPhaseAlert();
-  alerts.ensureNotificationPermission();
-}
-
-export function decline() {
-  commit({ declinedId: currentSession()?.id ?? null });
-}
-
-// Stop following on this phone. The session keeps running on the computer.
-export function leave() {
-  const s = currentSession();
-  commit({ joinedId: null, declinedId: s?.id ?? null, lastEnded: s ? { task: s.task, thoughts: data.thoughts, pickups: data.pickups } : null });
-  alerts.cancel('phase', ...LEAVE_IDS);
-}
-
-function finish() {
-  commit({ joinedId: null, lastEnded: { task: currentSession()?.task ?? data.lastEnded?.task ?? 'Your session', thoughts: data.thoughts, pickups: data.pickups }, awaySince: null });
-  alerts.cancel('phase', ...LEAVE_IDS);
-  lastPhase = null;
-}
-
-export const dismissSummary = () => commit({ lastEnded: null });
+export const dismissSummary = () => commit({ finished: null });
 export const parkThought = (text: string) => commit({ thoughts: [...data.thoughts, { at: Date.now(), text, done: false }] });
-export const toggleThought = (i: number) => commit({ thoughts: data.thoughts.map((t, j) => (j === i ? { ...t, done: !t.done } : t)) });
+export const toggleThought = (at: number) => commit({ thoughts: data.thoughts.map((t) => (t.at === at ? { ...t, done: !t.done } : t)) });
 
-// Open one of your OnTask Apps. Leaving OnTask for it is fine.
-export async function openOnTaskApp(app: OnTaskApp): Promise<boolean> {
-  openingOnTaskAppAt = Date.now();
-  const ok = await openApp(app);
-  if (ok) commit({ lastOnTaskApp: app.id });
-  else openingOnTaskAppAt = 0;
-  return ok;
+export function focusedToday(d: Data, now = Date.now()): number {
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  return d.history.filter((h) => h.endedAt >= midnight).reduce((sum, h) => sum + h.focusedMs, 0);
 }
 
-// From a reminder: back to the OnTask App you were using, if any.
-export function backOnTask() {
-  const app = appById(data.lastOnTaskApp);
-  if (app && joinedSession()) setTimeout(() => openOnTaskApp(app), 300);
+// --- leaving and coming back ------------------------------------------------
+
+// With apps locked, leaving is fine: what's left open is what they chose to
+// leave open. Without the lock, a reminder is all there is.
+function onLeave(now: number) {
+  const s = data.session;
+  if (!s || s.source === 'latent' || lock.isReady(data.lock)) return;
+  const status = plan.statusAt(s, now);
+  if (status.phase !== 'focus') return;
+  commit({ awaySince: now });
+  sync.send({ type: 'phone-away' });
+  if (!data.settings.leaveReminder) return;
+  const left = s.openEnded ? '' : `, ${fmtDur(status.left)} left in this block`;
+  const reminders = [
+    { id: LEAVE_IDS[0], after: GRACE_MS, title: 'Still on task?', body: `${s.task}${left}.` },
+    { id: LEAVE_IDS[1], after: GRACE_MS + 3 * 60_000, title: 'You left OnTask', body: `${s.task} is waiting.` },
+  ];
+  for (const r of reminders) if (r.after < status.left) alerts.scheduleAt(r.id, now + r.after, r.title, r.body, data.settings.sound);
 }
 
-export function updateSettings(patch: Partial<Omit<Settings, 'computer'>>) {
-  commit({ settings: { ...data.settings, ...patch } });
+function onReturn(now: number) {
+  alerts.cancel(...LEAVE_IDS);
+  catchUp();
+  sync.connect(); // the socket may have dropped while in the background
+  if (data.awaySince === null) return;
+  const away = now - data.awaySince;
+  sync.send({ type: 'phone-back' });
+  if (away >= GRACE_MS) sync.send({ type: 'phone-check' });
+  commit({ awaySince: null });
 }
 
-// Leaving OnTask mid-block: tell the computer, and nudge you back.
 export function onAppStateChange(status: AppStateStatus) {
-  const now = Date.now();
-  const s = joinedSession();
-  if (status === 'background') {
+  if (status === 'background' && appActive) {
     appActive = false;
-    if (!s || s.timer?.phase === 'break') return;
-    // Going to one of your OnTask Apps from OnTask isn't leaving the task.
-    if (now - openingOnTaskAppAt < 5000) return;
-    commit({ awaySince: now });
-    sync.send({ type: 'phone-away' });
-    const endsAt = s.timer?.endsAt ?? null;
-    const left = endsAt ? endsAt - now : null;
-    const back = appById(data.lastOnTaskApp);
-    const reminders = [
-      {
-        id: LEAVE_IDS[0],
-        at: now + GRACE_MS,
-        title: back ? `Back to ${back.name}?` : 'Still on task?',
-        body: `${s.task}${left && left > 0 ? ` · ${fmtDur(left)} left in this block` : ''}.${back ? ` Tap to go back to ${back.name}.` : ''}`,
-      },
-      { id: LEAVE_IDS[1], at: now + GRACE_MS + 3 * 60_000, title: 'You left OnTask', body: `${s.task} is waiting for you.${back ? ` Tap to go back to ${back.name}.` : ''}` },
-    ];
-    for (const r of reminders) if (!endsAt || r.at < endsAt) alerts.scheduleAt(r.id, r.at, r.title, r.body, data.settings.sound, true);
-  } else if (status === 'active') {
+    if (data.loaded) onLeave(Date.now());
+  } else if (status === 'active' && !appActive) {
     appActive = true;
-    alerts.cancel(...LEAVE_IDS);
-    sync.connect(); // the socket may have dropped while in the background
-    if (data.awaySince !== null) {
-      const away = now - data.awaySince;
-      sync.send({ type: 'phone-back' });
-      if (away >= GRACE_MS) sync.send({ type: 'phone-check' });
-      commit({ pickups: data.pickups + (away >= GRACE_MS ? 1 : 0), awaySince: null });
-    }
+    if (data.loaded) onReturn(Date.now());
   }
 }

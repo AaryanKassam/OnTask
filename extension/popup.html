@@ -3,55 +3,57 @@
 <head>
   <meta charset="utf-8">
   <title>OnTask</title>
+  <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <header>
-    <span class="brand"><span class="mark"></span>OnTask</span>
-    <span id="status" class="pill"></span>
+    <span class="brand" id="brand">OnTask</span>
+    <span id="status" class="status" role="status"></span>
+    <button id="settings-toggle" class="icon" type="button" aria-label="Settings" aria-expanded="false" title="Settings">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h9M15 6h3M2 14h3M9 14h9" /><path d="M11 3.5h4v5h-4zM5 11.5h4v5H5z" /></svg>
+    </button>
   </header>
 
-  <div id="stale" class="banner" hidden>
-    <p>OnTask was updated, but Chrome is still running the old version in the background.</p>
-    <button id="reload" class="primary" type="button">Reload OnTask</button>
+  <div id="stale" class="notice" hidden>
+    <p>OnTask was updated and needs a reload.</p>
+    <button id="reload" class="primary" type="button">Reload</button>
   </div>
 
-  <main id="main"></main>
+  <div id="home">
+    <main id="main"></main>
+    <section class="rows">
+      <label class="line">
+        <span>Timer</span>
+        <select id="timer">
+          <option value="pomodoro">Pomodoro 25 / 5</option>
+          <option value="sprint">Sprint 15 / 3</option>
+          <option value="fiftyTwo">52 / 17</option>
+          <option value="deep">Deep work 90 / 20</option>
+          <option value="flow">Flowtime, no set length</option>
+          <option value="custom">Custom</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <div id="custom-times" class="line" hidden>
+        <span>Minutes</span>
+        <span class="pair">
+          <input id="custom-focus" type="number" min="5" max="180" step="5" aria-label="Focus minutes">
+          <span class="muted">/</span>
+          <input id="custom-break" type="number" min="1" max="60" aria-label="Break minutes">
+        </span>
+      </div>
+      <button id="phones" class="line" type="button">
+        <span>Phone</span>
+        <span id="phones-text" class="muted"></span>
+      </button>
+    </section>
+  </div>
 
-  <section class="devices-panel">
-    <div class="devices-head">
-      <span class="label">Paired devices</span>
-      <button id="manage-devices" class="link" type="button">Manage</button>
-    </div>
-    <ul id="device-list" class="list"></ul>
-    <p id="device-empty" class="muted small"></p>
-  </section>
-
-  <section class="timer-panel">
-    <label class="field">
-      <span>Timer</span>
-      <select id="timer">
-        <option value="off">Off</option>
-        <option value="pomodoro">Pomodoro · 25 min focus, 5 min break</option>
-        <option value="sprint">Short sprints · 15 / 3</option>
-        <option value="fiftyTwo">52 / 17</option>
-        <option value="deep">Deep work · 90 / 20</option>
-        <option value="flow">Flowtime · break when you stop</option>
-        <option value="custom">Custom</option>
-      </select>
-    </label>
-    <div id="custom-times" class="row" hidden>
-      <label class="field small-field"><span>Focus (min)</span><input id="custom-focus" type="number" min="5" max="180" step="5"></label>
-      <label class="field small-field"><span>Break (min)</span><input id="custom-break" type="number" min="1" max="60"></label>
-    </div>
-  </section>
-
-  <details id="settings">
-    <summary>Settings</summary>
-    <label class="field">
-      <span>Prompt me after this long off task</span>
+  <div id="settings" class="rows" hidden>
+    <label class="line">
+      <span>Tell me I’m off task after</span>
       <select id="dwell">
-        <option value="15">15 seconds (demo)</option>
         <option value="30">30 seconds</option>
         <option value="60">1 minute</option>
         <option value="120">2 minutes</option>
@@ -59,36 +61,33 @@
         <option value="600">10 minutes</option>
       </select>
     </label>
-    <label class="field">
-      <span>Ask if I’m still there after this long idle</span>
+    <label class="line">
+      <span>Check I’m still here after</span>
       <select id="idle">
-        <option value="0">Never</option>
         <option value="2">2 minutes</option>
         <option value="5">5 minutes</option>
         <option value="10">10 minutes</option>
         <option value="15">15 minutes</option>
+        <option value="0">Never</option>
       </select>
     </label>
-    <div class="field check-row">
-      <label><input id="sound" type="checkbox"> Play a sound with prompts</label>
-      <button id="test-sound" class="link" type="button">Test</button>
+    <div class="line">
+      <label for="sound">Sound</label>
+      <span class="pair">
+        <button id="test-sound" class="link small" type="button">Play</button>
+        <input id="sound" class="switch" type="checkbox">
+      </span>
     </div>
-    <div class="field companion">
-      <span>Companion (watches the screen, links your phone)</span>
-      <p id="companion-status" class="muted small"></p>
-      <div id="companion-setup" hidden>
-        <p class="small">One-time setup: in Finder, open the <strong>OnTask</strong> folder and double-click <strong>Set Up OnTask.command</strong>. Then reload OnTask in chrome://extensions.</p>
-        <form id="companion-form">
-          <span class="muted small">Or link one you started in Terminal:</span>
-          <div class="row">
-            <input id="companion-code" placeholder="Pairing code" autocomplete="off" spellcheck="false">
-            <button class="secondary">Link</button>
-          </div>
-        </form>
-      </div>
+    <div class="line top">
+      <span>Mac companion</span>
+      <span id="companion-status" class="muted small"></span>
     </div>
-    <p class="muted small">Everything runs on this machine. With the companion, screenshots are judged by a model on this Mac and deleted straight away. Nothing is sent to any online service.</p>
-  </details>
+    <form id="companion-form" class="row" hidden>
+      <input id="companion-code" placeholder="Pairing code" aria-label="Companion pairing code" autocomplete="off" spellcheck="false">
+      <button class="secondary">Link</button>
+    </form>
+    <p class="muted small foot">Pages and screenshots are judged on this computer. Nothing is uploaded.</p>
+  </div>
 
   <script src="popup.js" type="module"></script>
 </body>

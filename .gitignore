@@ -4,3 +4,6 @@
 .agents/
 .aider-desk/
 skills-lock.json
+
+# built by scripts/pack-extension.mjs
+dist/

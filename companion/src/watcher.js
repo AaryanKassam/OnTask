@@ -21,7 +21,7 @@ export function createWatcher({ hub, model, intervalSec = 20, dwellSec = 120, lo
   let offSince = null;
   let lastPromptAt = null;
   let promptTimes = [];
-  let sessionId = null;
+  let sessionKey = null; // the session and its task: a new task needs new judgments
   let forceShot = false; // set by checkNow(): the page changed even if the title didn't
 
   function reset() {
@@ -33,14 +33,20 @@ export function createWatcher({ hub, model, intervalSec = 20, dwellSec = 120, lo
   async function check() {
     const session = hub.state.session;
     if (!session) {
-      if (sessionId) reset();
-      sessionId = null;
+      if (sessionKey) reset();
+      sessionKey = null;
       hub.setWatcher('idle', 'Waiting for a session to start');
       return;
     }
-    if (session.id !== sessionId) {
+    const current = `${session.id}|${session.task}`;
+    if (current !== sessionKey) {
       reset();
-      sessionId = session.id;
+      sessionKey = current;
+    }
+    if (session.timer?.phase === 'break') {
+      reset(); // their time: no screenshots, and nothing they do is drift
+      hub.setWatcher('idle', 'On a break');
+      return;
     }
 
     let front;
@@ -63,10 +69,14 @@ export function createWatcher({ hub, model, intervalSec = 20, dwellSec = 120, lo
       try {
         image = await mac.screenshot();
       } catch (err) {
-        hub.setWatcher('no-permission', err instanceof defaultMac.PermissionError ? 'Turn on Screen Recording for your terminal (Privacy & Security), then restart the companion.' : String(err.message));
+        hub.setWatcher('no-permission', err instanceof defaultMac.PermissionError ? 'Turn on Screen Recording for your terminal (Privacy & Security), then restart it.' : String(err.message));
         return;
       }
       const result = await judge({ model, task: session.task, app: front.app, title: front.title, image });
+      // The model takes a few seconds. If the session ended, the task changed
+      // or a break started meanwhile, this answer is about something else.
+      const latest = hub.state.session;
+      if (!latest || `${latest.id}|${latest.task}` !== sessionKey || latest.timer?.phase === 'break') return;
       last = { key, at: t, result };
       hub.setScreen({ app: front.app, title: front.title, ...result, at: t });
       hub.setWatcher('watching', `${front.app} · ${result.activity}`);

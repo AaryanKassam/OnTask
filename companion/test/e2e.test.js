@@ -62,7 +62,7 @@ test('a CS course outline whose title shares no words with the task is judged by
   const c = t.state().current;
   assert.ok(checks >= 1, 'the extension asked for a screen check on the tab change');
   assert.equal(c.verdict, 'on');
-  assert.equal(c.reason, 'On screen: Reading the CS 246 course outline');
+  assert.equal(c.reason, 'Reading the CS 246 course outline');
   assert.equal(t.alarms.dwell, undefined, 'no drift clock');
 });
 
@@ -72,7 +72,7 @@ test('while the screen is being checked, a title alone never says off task', asy
   await t.visit(3, 'https://www.youtube.com/watch?v=nba', 'NBA Highlights: Lakers vs Celtics - YouTube');
   await t.settle(100);
   assert.equal(t.state().current.verdict, 'ambiguous');
-  assert.equal(t.state().current.reason, 'Checking what’s on screen…');
+  assert.equal(t.state().current.reason, 'Checking the screen');
   hub.setScreen({ app: 'Google Chrome', title: 'NBA Highlights: Lakers vs Celtics - YouTube', verdict: 'off', activity: 'Watching NBA highlights on YouTube', reason: '', at: t.now + 100 });
   await t.settle(150);
   assert.equal(t.state().current.verdict, 'off', 'then the screen decides');
@@ -122,6 +122,64 @@ test('a textbook PDF the extension can’t read: the companion reads the screen 
   assert.equal(t.state().prompt.kind, 'questions');
   assert.equal(t.state().study.analysis.textbook, true);
   assert.ok(windows >= 1, 'shown in the prompt window');
+});
+
+test('changing the task in Chrome reaches the phone as the same session', async () => {
+  const { id } = phoneState().session;
+  await t.send({ type: 'set-task', task: 'CS246 essay' });
+  await t.settle(100);
+  assert.equal(phoneState().session.id, id);
+  assert.equal(phoneState().session.task, 'CS246 essay');
+});
+
+test('work in another app counts once the companion has seen it', async () => {
+  await t.idle('active');
+  await t.blur();
+  assert.equal(t.state().current, null);
+  hub.setScreen({ app: 'Microsoft Word', title: 'Essay.docx', verdict: 'on', activity: 'Writing an essay', reason: '', at: t.now + 1000 });
+  await t.settle(100);
+  assert.equal(t.state().current.domain, 'Microsoft Word');
+  const before = t.state().stats.onMs;
+  t.now += 60_000;
+  await t.blur(false);
+  assert.equal(t.state().stats.onMs - before, 60_000);
+  assert.ok(!t.state().current.external, 'back in Chrome, the page is judged again');
+});
+
+test('a session started on the phone runs in Chrome on the phone’s timer, and stays ended', async () => {
+  await t.send({ type: 'stop' });
+  await t.settle(100);
+  const timer = { kind: 'phone', phase: 'focus', phaseStartedAt: t.now, endsAt: t.now + 50 * 60_000, blocksDone: 1, isLong: false, focusMin: 50, breakMin: 10, longMin: 20, longEvery: 2 };
+  phone.send(JSON.stringify({ type: 'session-start', session: { id: 'from-phone', task: 'Physics', timer } }));
+  await t.settle(150);
+  const s = t.state();
+  assert.equal(s.task, 'Physics');
+  assert.equal(s.syncId, 'from-phone');
+  assert.equal(s.timer.endsAt, timer.endsAt);
+  await t.advanceTo('timer');
+  assert.equal(phoneState().session.timer.phase, 'break');
+  assert.equal(phoneState().session.timer.isLong, true, 'second of two blocks earns the long break');
+  await t.send({ type: 'stop' });
+  await t.settle(150);
+  assert.equal(t.state().mode, 'off');
+  assert.equal(phoneState().session, null);
+});
+
+test('a phone session with a set number of blocks ends in Chrome too, and the phone can start a break', async () => {
+  const timer = { kind: 'phone', phase: 'focus', phaseStartedAt: t.now, endsAt: t.now + 25 * 60_000, blocksDone: 0, isLong: false, focusMin: 25, breakMin: 5, longMin: 15, longEvery: 4, blocks: 2 };
+  phone.send(JSON.stringify({ type: 'session-start', session: { id: 'two-blocks', task: 'Physics', timer } }));
+  await t.settle(150);
+  t.now += 20 * 60_000;
+  phone.send(JSON.stringify({ type: 'control', action: 'break' }));
+  await t.settle(150);
+  assert.equal(phoneState().session.timer.phase, 'break');
+  phone.send(JSON.stringify({ type: 'control', action: 'skip' }));
+  await t.settle(150);
+  assert.equal(phoneState().session.timer.phase, 'focus');
+  await t.advanceTo('timer');
+  await t.settle(150);
+  assert.equal(t.state().mode, 'off');
+  assert.equal(phoneState().session, null);
 });
 
 test('cleanup', async () => {

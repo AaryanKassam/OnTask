@@ -7,22 +7,29 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.aaryankassam.ontask",
       "supportsTablet": false,
-      "infoPlist": {
-        "LSApplicationQueriesSchemes": [
-          "snssdk1233",
-          "youtube",
-          "instagram",
-          "twitter"
+      "entitlements": {
+        "com.apple.developer.family-controls": true,
+        "com.apple.security.application-groups": [
+          "group.com.aaryankassam.ontask"
         ]
+      },
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "OnTask connects to Chrome on your computer to follow the same session.",
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
       }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundColor": "#f6f7f8"
+        "backgroundColor": "#f4f5f2"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.aaryankassam.ontask"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -43,11 +50,22 @@
         {
           "cameraPermission": "OnTask uses the camera to scan the pairing code shown on your computer."
         }
-      ]
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "16.4"
+          }
+        }
+      ],
+      "@bacons/apple-targets",
+      "./plugins/withAppLock"
     ],
     "scheme": "ontask",
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "backgroundColor": "#f4f5f2"
   }
 }

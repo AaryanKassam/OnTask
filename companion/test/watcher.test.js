@@ -66,3 +66,31 @@ test('missing Screen Recording permission is reported, not thrown', async () => 
   await w.check();
   assert.equal(hub.statuses.at(-1).status, 'no-permission');
 });
+
+test('a break is theirs: no screenshots, no “You’re off task”', async () => {
+  let t = 0;
+  const shots = [];
+  const notes = [];
+  const hub = fakeHub({ id: 's1', task: 'CS 246 A3', timer: { phase: 'break' } });
+  const mac = { frontmost: async () => ({ app: 'Discord', title: '#general' }), screenshot: async () => shots.push(1), notify: async (...n) => notes.push(n) };
+  const w = createWatcher({ hub, model: 'm', dwellSec: 120, mac, judge: async () => ({ verdict: 'off', activity: 'chatting', reason: '', ms: 1 }), now: () => t });
+  await w.check();
+  t += 10 * 60_000;
+  await w.check();
+  assert.equal(shots.length, 0);
+  assert.equal(notes.length, 0);
+  hub.state.session = { ...hub.state.session, timer: { phase: 'focus' } };
+  await w.check();
+  assert.equal(notes.length, 0, 'drift is measured from when focus resumes');
+});
+
+test('a judgment that arrives after the task changed is dropped', async () => {
+  const hub = fakeHub({ id: 's1', task: 'CS 246 A3' });
+  const mac = { frontmost: async () => ({ app: 'Word', title: 'Essay' }), screenshot: async () => 'img', notify: async () => {} };
+  const judge = async () => {
+    hub.state.session = { id: 's1', task: 'History essay' };
+    return { verdict: 'off', activity: 'writing', reason: '', ms: 1 };
+  };
+  await createWatcher({ hub, model: 'm', mac, judge }).check();
+  assert.equal(hub.screens.length, 0);
+});

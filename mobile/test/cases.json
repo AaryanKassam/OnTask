@@ -1,0 +1,69 @@
+{
+  "about": "Times are minutes. Each step is [minute, action]; each check is [minute, phase, locked]. Run by plan.test.ts and rules.swift.",
+  "sessions": {
+    "pomodoro x2": [["focus", 0, 25], ["break", 25, 30], ["focus", 30, 55]],
+    "sprint x3": [["focus", 0, 15], ["break", 15, 18], ["focus", 18, 33], ["break", 33, 36], ["focus", 36, 51]]
+  },
+  "cases": [
+    {
+      "name": "no Latent: locked in blocks, open in breaks, open at the end",
+      "session": "pomodoro x2", "auto": false, "steps": [],
+      "checks": [[0, "focus", true], [24.9, "focus", true], [25, "break", false], [29.9, "break", false], [30, "focus", true], [54.9, "focus", true], [55, "over", false], [500, "over", false]],
+      "changes": [25, 30, 55]
+    },
+    {
+      "name": "leaving Latent mid-block stops the clock but not the lock",
+      "session": "pomodoro x2", "auto": false, "steps": [[10, "closed"]],
+      "checks": [[9, "focus", true], [10, "paused", true], [24.9, "paused", true], [25, "over", false]],
+      "changes": [25]
+    },
+    {
+      "name": "coming back to Latent moves the rest later by the time away",
+      "session": "pomodoro x2", "auto": false, "steps": [[10, "closed"], [14, "opened"]],
+      "checks": [[14, "focus", true], [28.9, "focus", true], [29, "break", false], [33.9, "break", false], [34, "focus", true], [58.9, "focus", true], [59, "over", false]],
+      "changes": [29, 34, 59]
+    },
+    {
+      "name": "leaving on a break is free, and the next block waits for Latent",
+      "session": "pomodoro x2", "auto": false, "steps": [[26, "closed"]],
+      "checks": [[26, "break", false], [29.9, "break", false], [30, "paused", true], [44.9, "paused", true], [45, "over", false]],
+      "changes": [30, 45]
+    },
+    {
+      "name": "back before the break ends: nothing moves",
+      "session": "pomodoro x2", "auto": false, "steps": [[26, "closed"], [29, "opened"]],
+      "checks": [[29, "break", false], [30, "focus", true], [55, "over", false]],
+      "changes": [30, 55]
+    },
+    {
+      "name": "back two minutes late: the block starts then",
+      "session": "pomodoro x2", "auto": false, "steps": [[26, "closed"], [32, "opened"]],
+      "checks": [[32, "focus", true], [56.9, "focus", true], [57, "over", false]],
+      "changes": [57]
+    },
+    {
+      "name": "leaving on the last block, twice",
+      "session": "sprint x3", "auto": false, "steps": [[40, "closed"], [42, "opened"], [45, "closed"], [50, "opened"]],
+      "checks": [[50, "focus", true], [57.9, "focus", true], [58, "over", false]],
+      "changes": [58]
+    },
+    {
+      "name": "opening Latent for a glance never leaves apps locked",
+      "session": "pomodoro x2", "auto": true, "steps": [[1, "closed"]],
+      "checks": [[0.5, "focus", true], [1, "over", false]],
+      "changes": []
+    },
+    {
+      "name": "an automatic session that got going pauses like any other",
+      "session": "pomodoro x2", "auto": true, "steps": [[5, "closed"]],
+      "checks": [[6, "paused", true], [20, "over", false]],
+      "changes": [20]
+    },
+    {
+      "name": "closed twice without an open counts from the first",
+      "session": "pomodoro x2", "auto": false, "steps": [[10, "closed"], [12, "closed"], [14, "opened"]],
+      "checks": [[29, "break", false]],
+      "changes": [29, 34, 59]
+    }
+  ]
+}

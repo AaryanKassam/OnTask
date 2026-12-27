@@ -30,10 +30,10 @@ Source: [Ariga & Lleras, 2011](https://pubmed.ncbi.nlm.nih.gov/21211793/)
 
 Adults with ADHD often perceive time differently, and researchers argue this is a core part of the condition rather than a side effect.
 
-**How to use it:** the ring on your phone shrinks as the block runs out, and the extension's toolbar icon counts down the minutes.
+**How to use it:** each block is a ring on your phone that fills as it goes, and the extension's toolbar icon counts down the minutes.
 
 Source: [Weissenberger et al., 2021](https://pmc.ncbi.nlm.nih.gov/articles/PMC8293837/)
 
 ## Ignoring the noise
 
-Both the extension and the app treat short trips away as noise rather than drift: a glance at a message is not the same as twenty minutes on it. The extension waits for 2 minutes off task before prompting; the app ignores trips away under 15 seconds and asks you about longer ones instead of assuming. Both settings are adjustable.
+Both the extension and the app treat short trips away as noise rather than drift: a glance at a message is not the same as twenty minutes on it. The extension waits for 2 minutes off task before prompting; when the phone's apps aren't locked, it ignores trips away under 15 seconds.

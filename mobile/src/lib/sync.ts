@@ -7,6 +7,8 @@
 // which survives the Wi-Fi handing out a new IP address, falling back to
 // the last IP address it saw.
 
+import type { ComputerTimer } from './plan.ts';
+
 export interface HubState {
   session: { id: string; task: string; startedAt: number; source: 'extension' | 'phone'; timer: HubTimer | null } | null;
   devices: { extension: boolean; phone: boolean };
@@ -15,15 +17,8 @@ export interface HubState {
   watcher: { status: string; detail: string };
 }
 
-// The extension's focus timer. endsAt is null during a Flowtime focus block.
-export interface HubTimer {
-  kind: string;
-  phase: 'focus' | 'break';
-  endsAt: number | null;
-  phaseStartedAt: number | null;
-  blocksDone: number;
-  isLong: boolean;
-}
+// Chrome's focus timer. endsAt is null during a Flowtime focus block.
+export type HubTimer = ComputerTimer & { kind: string };
 
 export interface ComputerInfo {
   name: string;

@@ -139,7 +139,7 @@ Done. ${installed.join(', ')} can now start the OnTask companion by itself.
 Next:
   1. ${step1}
   2. Click the OnTask icon. The companion starts, along with Ollama and the
-     phone app server, and a Devices tab opens so you can pair your phone.
+     phone app server, and the Phones page opens so you can pair your phone.
   3. The first time it looks at your screen, macOS asks to let Google Chrome
      record the screen and control System Events. Allow both, then quit and
      reopen Chrome.

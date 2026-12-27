@@ -55,6 +55,12 @@ function startNative() {
   }
   nativePort = port;
   port.onMessage.addListener(async (msg) => {
+    if (msg?.type === 'address') {
+      // The Mac changed networks: same companion, new address for the QR code.
+      const { companion } = await chrome.storage.local.get('companion');
+      await chrome.storage.local.set({ companion: { ...companion, computer: msg.computer, pairUrl: msg.pairUrl, appUrl: msg.appUrl } });
+      return;
+    }
     if (msg?.type !== 'ready') return;
     nativeReady = true;
     const { token, port: wsPort, code, computer, pairUrl, appUrl } = msg;
@@ -69,9 +75,9 @@ function startNative() {
     nativeReady = false;
     const { companion } = await chrome.storage.local.get('companion');
     if (/not found/i.test(reason)) {
-      if (!companion?.code) await setStatus('not-installed', 'Run the one-time setup to let Chrome start the companion.');
+      if (!companion?.code) await setStatus('not-installed');
     } else if (/forbidden/i.test(reason)) {
-      await setStatus('not-installed', 'The companion is set up for a different copy of OnTask. Run Set Up OnTask.command again.');
+      await setStatus('not-installed', 'Set up for a different copy of OnTask');
     } else if (reason) {
       // e.g. the companion exited at startup: say why instead of failing quietly.
       await setStatus('error', `Couldn’t start the companion: ${reason} See ~/.ontask/companion.log.`);
@@ -119,6 +125,8 @@ async function connectSocket() {
       pending.delete(msg.reqId);
     } else if (msg.type === 'session-ended') {
       handlers?.onSessionEnded(msg);
+    } else if (msg.type === 'control') {
+      handlers?.onControl(msg.action);
     } else if (msg.type === 'error') {
       await setStatus('error', msg.message);
     }

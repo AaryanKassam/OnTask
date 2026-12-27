@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# copied from modules/ontask-lock/ios by plugins/withAppLock.js
+/targets/*/LockSession.swift
+/targets/*/LockEngine.swift

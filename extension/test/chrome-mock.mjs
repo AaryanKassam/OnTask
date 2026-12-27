@@ -20,7 +20,7 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
     injected: [], // overlay cards shown: { tabId, view }
     hidden: 0,
     windows: [], // fallback prompt windows
-    opened: [], // tabs created (break links)
+    opened: [], // tabs created
     chimes: 0,
     tabs: tabs.map((tab, i) => ({ windowId: 1, status: 'complete', active: i === 0, ...tab })),
   };
@@ -49,7 +49,14 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
         chrome.tabs.onActivated.fire({ tabId: id });
         return t.tabs.find((x) => x.id === id);
       },
-      create: async (o) => (t.opened.push(o.url), { id: 999 }),
+      create: async (o) => {
+        t.opened.push(o.url);
+        const tab = { id: 900 + t.opened.length, windowId: 1, status: 'complete', url: o.url, title: o.url };
+        t.tabs.forEach((x) => (x.active = false));
+        t.tabs.push({ ...tab, active: true });
+        chrome.tabs.onActivated.fire({ tabId: tab.id });
+        return tab;
+      },
       onActivated: ev(),
       onUpdated: ev(),
       onRemoved: ev(),
@@ -58,7 +65,7 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
       WINDOW_ID_NONE: -1,
       update: async () => {},
       remove: async () => {},
-      getLastFocused: async () => ({ left: 0, top: 0, width: 1200 }),
+      getLastFocused: async () => ({ left: 0, top: 0, width: 1200, focused: true }),
       create: async (o) => (t.windows.push(o), { id: 99 }),
       onFocusChanged: ev(),
       onRemoved: ev(),
@@ -91,7 +98,11 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
     settle,
     state: () => t.session.state,
     lastCard: () => t.injected.at(-1)?.view,
-    send: (msg) => new Promise((resolve) => chrome.runtime.onMessage.fire(msg, {}, resolve)),
+    send: (msg) =>
+      new Promise((resolve, reject) => {
+        // An unknown message gets no reply; fail instead of waiting forever.
+        if (!chrome.runtime.onMessage.fire(msg, {}, resolve).includes(true)) reject(new Error(`nothing handles "${msg.type}"`));
+      }),
     async answer(action, value) {
       const r = await t.send({ type: 'answer', promptId: t.state().prompt.id, action, value });
       await settle();
@@ -103,6 +114,16 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
       Object.assign(tab, { url, title, status: 'complete' });
       t.tabs.forEach((x) => (x.active = x.id === id));
       chrome.tabs.onActivated.fire({ tabId: id });
+      await settle();
+    },
+    // The page changed without a tab switch, as single-page sites do.
+    async update(id, patch) {
+      const tab = Object.assign(t.tabs.find((x) => x.id === id), patch);
+      chrome.tabs.onUpdated.fire(id, patch, tab);
+      await settle();
+    },
+    async blur(away = true) {
+      chrome.windows.onFocusChanged.fire(away ? -1 : 1);
       await settle();
     },
     async idle(state) {

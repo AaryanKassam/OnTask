@@ -1,5 +1,5 @@
 // Drives a whole session through background.js with a fake Chrome:
-// asking, guessing after 20 seconds, drift, timers and break links.
+// asking, guessing after 20 seconds, drift, timers and breaks.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -58,14 +58,12 @@ test('without the companion, a clearly off-task tab prompts after the dwell', as
   assert.equal(t.state().current.tabId, 1);
 });
 
-test('break time: card with TikTok, YouTube, Instagram and X, and no drift prompts', async () => {
+test('break time: says so once, and no drift prompts', async () => {
   await t.advanceTo('timer');
   const s = t.state();
   assert.equal(s.timer.phase, 'break');
   assert.equal(t.lastCard().kind, 'break');
-  await t.answer('break-open', 'tiktok');
-  await t.send({ type: 'open-break-site', site: 'x' });
-  assert.deepEqual(t.opened, ['https://www.tiktok.com/', 'https://x.com/']);
+  await t.answer('break-ok');
   t.now += 1000;
   await t.visit(4, 'https://www.instagram.com/', 'Instagram');
   assert.equal(t.alarms.dwell, undefined, 'no drift clock during the break');

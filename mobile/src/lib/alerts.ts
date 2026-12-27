@@ -6,21 +6,15 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import { changesAfter, endsAt, type Session } from './plan.ts';
 
 const native = Platform.OS !== 'web';
 const CHANNEL = 'focus-alerts';
 
 let player: AudioPlayer | null = null;
 
-// The "Back OnTask" button on reminders. Expo Go can't show notification
-// buttons, but tapping the notification itself does the same thing.
-export const BACK_CATEGORY = 'back-ontask';
-
 export async function setupAlerts(): Promise<void> {
   if (native) {
-    await Notifications.setNotificationCategoryAsync(BACK_CATEGORY, [
-      { identifier: 'back', buttonTitle: 'Back OnTask', options: { opensAppToForeground: true } },
-    ]).catch(() => {});
     Notifications.setNotificationHandler({
       handleNotification: async () => ({
         shouldShowBanner: false,
@@ -49,13 +43,13 @@ export async function ensureNotificationPermission(): Promise<boolean> {
   return asked.granted;
 }
 
-export async function scheduleAt(id: string, at: number, title: string, body: string, sound = true, back = false): Promise<void> {
+export async function scheduleAt(id: string, at: number, title: string, body: string, sound = true): Promise<void> {
   if (!native) return;
   await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
   if (at <= Date.now() + 1000) return;
   await Notifications.scheduleNotificationAsync({
     identifier: id,
-    content: { title, body, ...(sound ? { sound: 'default' } : {}), ...(back ? { categoryIdentifier: BACK_CATEGORY, data: { backOnTask: true } } : {}) },
+    content: { title, body, ...(sound ? { sound: 'default' } : {}) },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at), channelId: CHANNEL },
   }).catch(() => {});
 }
@@ -73,13 +67,15 @@ export async function cancel(...ids: string[]): Promise<void> {
   await Promise.all(ids.map((id) => Notifications.cancelScheduledNotificationAsync(id).catch(() => {})));
 }
 
-// Tapping a reminder (or its Back OnTask button) sends you back.
-export function onBackOnTask(handler: () => void): () => void {
-  if (!native) return () => {};
-  const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-    if (response.notification.request.content.data?.backOnTask) handler();
-  });
-  return () => sub.remove();
+// Every block and break ahead, for when iOS isn't running the schedule itself.
+const SEGMENT_IDS = Array.from({ length: 24 }, (_, i) => `segment-${i}`);
+
+export async function scheduleSession(s: Session | null, sound: boolean): Promise<void> {
+  await cancel(...SEGMENT_IDS);
+  if (!s) return;
+  const upcoming = new Set(changesAfter(s, Date.now()));
+  const notes = [...s.segments.map((g) => ({ at: g.start, note: g.note })), { at: endsAt(s), note: s.endNote }];
+  await Promise.all(notes.slice(0, SEGMENT_IDS.length).map(({ at, note }, i) => (note && upcoming.has(at) ? scheduleAt(SEGMENT_IDS[i], at, note.title, note.body, sound) : null)));
 }
 
 export function chime(): void {
@@ -92,8 +88,9 @@ export function chime(): void {
   }
 }
 
-export function buzz(kind: 'alert' | 'tap' = 'alert'): void {
+export function buzz(kind: 'alert' | 'tap' | 'lock' = 'alert'): void {
   if (!native) return;
-  if (kind === 'tap') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  if (kind === 'lock') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+  else if (kind === 'tap') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
   else Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
 }

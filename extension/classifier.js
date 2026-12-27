@@ -17,18 +17,23 @@ const STOP = new Set(`
 const DISTRACTIONS = [
   'youtube.com', 'reddit.com', 'twitter.com', 'x.com', 'instagram.com', 'facebook.com', 'tiktok.com',
   'netflix.com', 'twitch.tv', 'hulu.com', 'disneyplus.com', 'primevideo.com', 'max.com', 'crunchyroll.com',
-  'espn.com', 'nba.com', 'nfl.com', 'bleacherreport.com', 'theathletic.com',
+  'primevideo.ca', 'peacocktv.com', 'paramountplus.com', 'crave.ca', 'kick.com', 'dailymotion.com', 'hbomax.com',
+  'espn.com', 'nba.com', 'nfl.com', 'nhl.com', 'bleacherreport.com', 'theathletic.com', 'tsn.ca', 'sportsnet.ca', 'thescore.com',
   '9gag.com', 'buzzfeed.com', 'pinterest.com', 'tumblr.com', 'snapchat.com', 'threads.net', 'bsky.app',
-  'discord.com', 'messenger.com', 'web.whatsapp.com',
+  'discord.com', 'messenger.com', 'web.whatsapp.com', 'web.telegram.org',
   'amazon.com', 'amazon.ca', 'ebay.com', 'etsy.com', 'aliexpress.com', 'temu.com', 'shein.com',
   'store.steampowered.com', 'roblox.com', 'chess.com', 'lichess.org', 'miniclip.com', 'poki.com',
 ];
 
 const NEUTRAL_PREFIXES = ['chrome://', 'chrome-extension://', 'chrome-search://', 'edge://', 'about:', 'devtools://', 'view-source:'];
 
+// The site, or for a file opened from disk, its name: a PDF of lecture notes
+// has no hostname, and an empty one would match every other local file.
 export function domainOf(url) {
   try {
-    return new URL(url).hostname.replace(/^www\./, '');
+    const u = new URL(url);
+    if (u.protocol === 'file:') return decodeURIComponent(u.pathname.split('/').pop() || 'a local file');
+    return u.hostname.replace(/^www\./, '');
   } catch {
     return '';
   }
@@ -44,43 +49,74 @@ export function cleanTitle(title) {
   return (title || '').replace(/^\(\d+\+?\)\s*/, '').trim();
 }
 
+// Titles that differ only in numbers or spacing (a ticking timer, an unread
+// count) are the same page.
+export const titleShape = (title) => (title || '').replace(/[\d\s:.,()]+/g, ' ').trim().toLowerCase();
+
+// Chinese, Japanese and Thai don't put spaces between words.
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
+
 export function tokenize(text) {
-  const lower = (text || '').toLowerCase();
+  // Accents are dropped so "economie" meets "économie".
+  const lower = (text || '').normalize('NFKD').replace(/\p{M}+/gu, '').normalize('NFC').toLowerCase();
   const out = [];
-  // Course codes: "CS 246" and "cs246" both become "cs246".
-  for (const m of lower.matchAll(/\b([a-z]{2,4})\s?(\d{3,4}[a-z]?)\b/g)) out.push(m[1] + m[2]);
-  for (const w of lower.split(/[^a-z0-9]+/)) {
+  // Course codes: "CS 246" and "cs246" both become "cs246". The bare number
+  // is dropped, or every page with a 246 on it would match.
+  const rest = lower.replace(/(?<![\p{L}\p{N}])([a-z]{2,5})[\s-]?(\d{3,4}[a-z]?)(?![\p{L}\p{N}])/gu, (_, dept, number) => {
+    out.push(dept + number);
+    return ` ${dept} `;
+  });
+  for (const w of rest.split(/[^\p{L}\p{N}]+/u)) {
     if (!w || STOP.has(w)) continue;
+    if (UNSPACED.test(w)) {
+      for (const part of segmenter.segment(w)) if (part.isWordLike && (part.segment.length > 1 || /\p{Script=Han}/u.test(part.segment))) out.push(part.segment);
+      continue;
+    }
     if (w.length < 3) continue;
     out.push(w);
   }
   return out;
 }
 
-// Loose match so "algebra" meets "algebraic" and "lecture" meets "lectures".
+// Two-letter subjects ("AI", "ML", "UX") only count when they're written in
+// capitals, on both sides, so "is" and "to" never match anything.
+const acronyms = (text) => ((text || '').match(/(?<![\p{L}\p{N}])[A-Z]{2}(?![\p{L}\p{N}])/gu) ?? []).filter((a) => !STOP.has(a.toLowerCase())).map((a) => a.toLowerCase());
+
+// Loose match so "algebra" meets "algebraic" and "lecture" meets "lectures",
+// without "interview" meeting "international": the shared start has to be most
+// of the longer word.
 function similar(a, b) {
-  return a === b || (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5));
+  if (a === b) return true;
+  if (a.length < 5 || b.length < 5) return false;
+  let shared = 0;
+  while (shared < a.length && shared < b.length && a[shared] === b[shared]) shared++;
+  return shared >= 5 && shared >= Math.max(a.length, b.length) * 0.6;
 }
 
 function overlap(needles, hay) {
   return [...new Set(needles)].filter((n) => hay.some((h) => similar(n, h)));
 }
 
-function isDistraction(domain) {
+export function isDistraction(domain) {
   return DISTRACTIONS.some((d) => domain === d || domain.endsWith('.' + d));
 }
 
 export function classifyPage({ task, contextTokens = [], domain, title }) {
-  const page = tokenize(`${title} ${domain.replace(/\./g, ' ')}`);
-  const hits = overlap(tokenize(task), page);
+  const page = [...tokenize(`${title} ${domain.replace(/[._-]/g, ' ')}`), ...acronyms(title)];
+  const wanted = [...tokenize(task), ...acronyms(task)];
+  const hits = overlap(wanted, page);
   if (hits.length) return { verdict: 'on', reason: `Mentions “${hits[0]}”` };
   const related = overlap(contextTokens, page);
   if (related.length >= 2) {
-    return { verdict: 'on', reason: `Related to what you were doing (${related.slice(0, 2).join(', ')})` };
+    return { verdict: 'on', reason: `Related: ${related.slice(0, 2).join(', ')}` };
   }
-  if (isDistraction(domain)) return { verdict: 'off', reason: `Nothing about your task on ${domain}` };
+  if (isDistraction(domain)) return { verdict: 'off', reason: 'Not related to your task' };
+  // "Homework" or "my notes" names no subject, so there's nothing to match
+  // against. Only known distractions count as off task then.
+  if (!wanted.length) return { verdict: 'on', reason: 'Not a known distraction' };
   // Ambiguous is a real answer: the dwell timer waits twice as long before asking.
-  return { verdict: 'ambiguous', reason: 'Can’t tell from the title alone' };
+  return { verdict: 'ambiguous', reason: 'Can’t tell from the title' };
 }
 
 // Guess the task from time-weighted titles, phrased with the user's own words:
@@ -88,14 +124,19 @@ export function classifyPage({ task, contextTokens = [], domain, title }) {
 export function inferTask(observations) {
   const weights = new Map();
   let total = 0;
-  const pages = observations.map((o) => {
-    const domainWords = new Set(tokenize(o.domain.replace(/\./g, ' ')));
+  // Distractions left open count for little, and never on their own: nobody
+  // means to be asked "Are you working on NBA highlights?".
+  if (observations.every((o) => isDistraction(o.domain))) return null;
+  const pages = observations.map((raw) => {
+    const o = isDistraction(raw.domain) ? { ...raw, ms: raw.ms * 0.25 } : raw;
+    const domainWords = new Set(tokenize(o.domain.replace(/[._-]/g, ' ')));
     const words = new Set(tokenize(o.title).filter((t) => !domainWords.has(t)));
     for (const w of words) weights.set(w, (weights.get(w) || 0) + o.ms);
     total += o.ms;
     return { ...o, words };
   });
-  const ranked = [...weights].sort((a, b) => b[1] - a[1]);
+  const workWords = new Set(pages.filter((o) => !isDistraction(o.domain)).flatMap((o) => [...o.words]));
+  const ranked = [...weights].filter(([w]) => workWords.has(w)).sort((a, b) => b[1] - a[1]);
   if (!ranked.length || !total) return null;
 
   const topWeight = ranked[0][1];
@@ -118,7 +159,7 @@ export function inferTask(observations) {
   // same topic count as on-task even when they don't repeat the guess verbatim.
   const related = new Map();
   for (const o of pages) {
-    if (!core.some((t) => o.words.has(t))) continue;
+    if (isDistraction(o.domain) || !core.some((t) => o.words.has(t))) continue;
     for (const w of o.words) related.set(w, (related.get(w) || 0) + o.ms);
   }
   const contextTokens = [...related].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t);

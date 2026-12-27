@@ -1,14 +1,14 @@
 # Chrome Web Store Listing — OnTask
 
-> Last Updated: 2026-10-19
+> Last Updated: 2026-12-28
 
 ## Store Listing
 
 **Extension Name**
 OnTask
 
-**Short Description** (113 / 132 characters, matches manifest.json)
-Works out what you're doing from your tabs, checks the guess with you, and nudges you when you've drifted off it.
+**Short Description** (106 / 132 characters, matches manifest.json)
+Notices when you’ve drifted off the task you set and helps you back. Focus timers, breaks, and no nagging.
 
 **Detailed Description**
 
@@ -43,17 +43,14 @@ English
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
 | Store Icon | 128×128 PNG | ✅ Ready | `extension/icons/icon128.png` |
-| Screenshot 1 | 1280×800 | ⬜ Not created | |
-| Screenshot 2 | 1280×800 | ⬜ Not created | |
-| Screenshot 3 | 1280×800 | ⬜ Not created | |
+| Screenshot 1 | 1280×800 | ✅ Ready | `docs/store/1-ask.png` |
+| Screenshot 2 | 1280×800 | ✅ Ready | `docs/store/2-drift.png` |
+| Screenshot 3 | 1280×800 | ✅ Ready | `docs/store/3-panel.png` |
 | Small Promo Tile | 440×280 | ⬜ Not created | |
 
 ### Screenshot Notes
 
-1. The "Are you working on…?" card over a real study page.
-2. The "You're off task" card with Back to task / Yes, this counts.
-3. The toolbar panel mid-session: task, timer, time on task.
-4. The "Reading?" card on a long article.
+Taken from the packed extension on made-up pages. The times in the panel are example numbers.
 
 ## Permissions Justification
 
@@ -96,7 +93,7 @@ Notes: with the optional Mac companion installed, page text and screenshots are 
 ## Privacy Policy
 
 **Privacy Policy URL**
-Not yet written or hosted. It must match the table above.
+https://github.com/AaryanKassam/OnTask/blob/main/docs/PRIVACY.md (live once pushed; the repo must be public)
 
 ## Distribution
 
@@ -112,14 +109,15 @@ Not yet written or hosted. It must match the table above.
 
 ## Before uploading
 
-- Remove the `"key"` field from `manifest.json` in the uploaded build; the store assigns its own ID. Then add that ID to the companion's `allowed_origins` in `companion/scripts/setup.js` so the companion still starts.
-- Upload a ZIP of the `extension/` folder only, without `test/`.
+- Run `node scripts/pack-extension.mjs` and upload the ZIP it prints. It leaves out the tests and the manifest's `"key"`, which the store refuses.
+- The store assigns its own ID. Add it to `allowed_origins` in `companion/scripts/setup.js`, or the companion won't start for store installs.
 - `<all_urls>` together with `scripting` and `nativeMessaging` will likely mean a longer review.
 
 ## Version History
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.5.0 | 2026-12-28 | New look; Back to task reopens the page you left; pages are judged again when their title changes; sessions survive sleep, restarts and updates; changing the task keeps the timer and phone; break links removed | Draft |
 | 0.4.0 | 2026-10-19 | Manage opens the Devices tab directly; the panel spots an out-of-date background and offers a reload; clearer companion errors | Draft |
 | 0.3.0 | 2026-10-16 | Reading-aware idle checks, Devices tab, paired devices list, native companion launch | Draft |
 

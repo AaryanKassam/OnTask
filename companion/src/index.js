@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CONFIG_DIR, computerInfo, loadConfig } from './config.js';
 import { createHub } from './hub.js';
-import { readScreenText, screenshot } from './mac.js';
+import { notify, readScreenText, screenshot } from './mac.js';
 import { startNative } from './native.js';
 import { APP_PORT, ensureOllama, startAppServer } from './services.js';
 import { DEFAULT_MODEL, inferTask } from './vision.js';
@@ -50,13 +50,18 @@ const say = args.native ? log : (msg) => console.log(msg);
 const port = Number(args.port);
 const config = await loadConfig({ freshCode: args['new-code'] });
 const computer = await computerInfo();
-const ip = computer.addresses[0] ?? null;
 
-// Everything a phone needs to pair, in one link. Scanning it opens OnTask in
-// Expo Go and fills in the pairing screen.
-const pairParams = new URLSearchParams({ h: computer.host, i: ip ?? '', p: String(port), c: config.code, n: computer.name });
-const appUrl = ip ? `exp://${ip}:${args['app-port']}` : null;
-const pairUrl = appUrl ? `${appUrl}/--/pair?${pairParams}` : `ontask://pair?${pairParams}`;
+// Everything a phone needs to pair, in one link. Scanning it opens OnTask and
+// fills in the pairing screen: through Expo Go while the companion serves the
+// app, or the installed app with --no-app.
+function pairing() {
+  const ip = computer.addresses[0] ?? null;
+  const pairParams = new URLSearchParams({ h: computer.host, i: ip ?? '', p: String(port), c: config.code, n: computer.name });
+  const appUrl = ip && !args['no-app'] ? `exp://${ip}:${args['app-port']}` : null;
+  const pairUrl = appUrl ? `${appUrl}/--/pair?${pairParams}` : `ontask://pair?${pairParams}`;
+  return { ip, appUrl, pairUrl };
+}
+const { ip, appUrl, pairUrl } = pairing();
 const readyMessage = { type: 'ready', port, token: config.extensionToken, code: config.code, computer, appUrl, pairUrl };
 
 let native = null;
@@ -92,10 +97,20 @@ try {
 
 native?.send(readyMessage);
 
+// A laptop that moves from home to campus gets a new address. Keep the QR code
+// and what phones are told up to date without restarting.
+setInterval(async () => {
+  const { addresses } = await computerInfo();
+  if (addresses.join() === computer.addresses.join()) return;
+  computer.addresses = addresses;
+  log(`network changed: ${addresses.join(', ') || 'offline'}`);
+  native?.send({ ...readyMessage, ...pairing(), type: 'address' });
+}, 60_000).unref();
+
 say(`
 OnTask companion is running on ${computer.name}.
 
-  Pair a phone   Chrome toolbar → OnTask → Settings → Pair a phone (shows a QR code)
+  Pair a phone   Chrome toolbar → OnTask → Phones (shows a QR code)
                  or in the app: ${computer.host} (or ${ip ?? 'no Wi-Fi address'}), code ${config.code}
   Paired phones  ${config.phones().map((p) => p.name).join(', ') || 'none yet'}
 `);
@@ -122,6 +137,11 @@ if (status === 'no-ollama') {
 
 // The extension switched tabs: look at the screen right away.
 hub.onRequest('check-now', () => watcher?.checkNow());
+
+// Chrome isn't in front, so the extension can't show its card.
+hub.onRequest('notify', (device, msg) => {
+  if (device === 'extension') notify(String(msg.title ?? 'OnTask').slice(0, 80), String(msg.body ?? '').slice(0, 200), false);
+});
 
 // What's on screen, as text, for the extension's reading check on pages it
 // can't read itself (PDFs, for example). Stays on this Mac.

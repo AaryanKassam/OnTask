@@ -10,8 +10,19 @@ import { WebSocketServer } from 'ws';
 
 const DEVICES = ['extension', 'phone'];
 const HELLO_TIMEOUT_MS = 5000;
+const MAX_BAD_CODES = 10; // wrong codes allowed per window, from everyone together
+const BAD_CODE_WINDOW_MS = 10 * 60_000;
+const EXTENSION_GRACE_MS = 3 * 60_000; // Chrome's background restarts often; quitting lasts longer
 
 export const normalizeCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+// A web page can open a socket to this computer, but its Origin header gives
+// it away. The phone app sends this hub's own address, the extension its own.
+function fromWebPage(req) {
+  const { origin, host } = req.headers;
+  if (!origin || !/^https?:/i.test(origin)) return false;
+  return origin.replace(/^https?:\/\//i, '').toLowerCase() !== String(host).toLowerCase();
+}
 
 // In-memory stand-in for config.js, for tests and --no-save runs.
 export function memoryAuth(code) {
@@ -41,8 +52,10 @@ export function memoryAuth(code) {
   };
 }
 
-export function createHub({ port, host = '0.0.0.0', code, auth = memoryAuth(code), computer = { name: 'This computer', host: '', addresses: [] }, log = () => {} }) {
-  const wss = new WebSocketServer({ port, host, maxPayload: 64 * 1024 });
+export function createHub({ port, host = '0.0.0.0', code, auth = memoryAuth(code), computer = { name: 'This computer', host: '', addresses: [] }, log = () => {}, extensionGraceMs = EXTENSION_GRACE_MS }) {
+  const wss = new WebSocketServer({ port, host, maxPayload: 64 * 1024, verifyClient: ({ req }) => !fromWebPage(req) });
+  let badCodes = [];
+  let extensionGone = null;
   const clients = new Map(); // socket -> { device, phoneId, name, active }
   const listeners = new Set();
   const requestHandlers = new Map(); // message type -> (device, msg, reply) => void
@@ -109,14 +122,24 @@ export function createHub({ port, host = '0.0.0.0', code, auth = memoryAuth(code
       send(ws, { type: 'error', code, message });
       ws.close(4003, code);
     };
+    // Six characters is a short code, so don't allow endless guesses at it.
+    const codeMatches = (given) => {
+      const now = Date.now();
+      badCodes = badCodes.filter((at) => now - at < BAD_CODE_WINDOW_MS);
+      if (badCodes.length >= MAX_BAD_CODES) return false;
+      if (normalizeCode(given) === auth.code) return true;
+      badCodes.push(now);
+      return false;
+    };
     if (msg.type !== 'hello' || !DEVICES.includes(msg.device)) return reject('Say hello first');
     if (msg.device === 'extension') {
-      if (msg.token !== auth.extensionToken && normalizeCode(msg.token) !== auth.code) return reject('Wrong pairing code');
+      if (msg.token !== auth.extensionToken && !codeMatches(msg.token)) return reject('Wrong pairing code');
       Object.assign(info, { device: 'extension', name: 'Chrome' });
+      clearTimeout(extensionGone);
     } else {
       let phone = msg.token ? auth.findByToken(msg.token) : null;
       if (!phone && msg.pair) {
-        if (normalizeCode(msg.pair.code) !== auth.code) return reject('Wrong pairing code');
+        if (!codeMatches(msg.pair.code)) return reject('Wrong pairing code');
         phone = await auth.addPhone(msg.pair.name);
         send(ws, { type: 'paired', token: phone.token, phone: { id: phone.id, name: phone.name } });
         log(`paired a new phone: ${phone.name}`);
@@ -153,6 +176,14 @@ export function createHub({ port, host = '0.0.0.0', code, auth = memoryAuth(code
       phaseStartedAt: num(t.phaseStartedAt),
       blocksDone: num(t.blocksDone) ?? 0,
       isLong: !!t.isLong,
+      // The lengths, so the phone knows the blocks ahead even when it can't
+      // reach this computer, and Chrome can carry on a timer the phone started.
+      flow: !!t.flow,
+      focusMin: num(t.focusMin),
+      breakMin: num(t.breakMin),
+      longMin: num(t.longMin),
+      longEvery: num(t.longEvery) ?? 0,
+      blocks: num(t.blocks) || null, // where it stops, if the phone set a number
     };
   }
 
@@ -191,6 +222,7 @@ export function createHub({ port, host = '0.0.0.0', code, auth = memoryAuth(code
       case 'session-update': // the timer moved on, or the task changed
         if (!state.session || String(msg.id) !== state.session.id) return;
         if ('timer' in msg) state.session = { ...state.session, timer: cleanTimer(msg.timer) };
+        if (msg.task && msg.task !== state.session.task) state.screen = null; // judged against the old task
         if (msg.task) state.session = { ...state.session, task: String(msg.task).slice(0, 200) };
         changed();
         break;
@@ -199,6 +231,10 @@ export function createHub({ port, host = '0.0.0.0', code, auth = memoryAuth(code
           log(`${info.name} ended the session`);
           endSession(device);
         }
+        break;
+      case 'control': // the phone asks Chrome, which runs the timer, to start or skip a break
+        if (device !== 'phone' || !['break', 'skip'].includes(msg.action)) return;
+        for (const [ws, other] of clients) if (other.device === 'extension') send(ws, { type: 'control', action: msg.action });
         break;
       case 'phone-away':
         if (device !== 'phone') return;
@@ -252,6 +288,13 @@ export function createHub({ port, host = '0.0.0.0', code, auth = memoryAuth(code
       if (info.device) {
         refreshDevices();
         log(`${info.name} disconnected`);
+        // Chrome was quit mid-session: end it, or phones would follow a timer
+        // nobody is running.
+        if (info.device === 'extension' && !state.devices.extension) {
+          clearTimeout(extensionGone);
+          extensionGone = setTimeout(() => !state.devices.extension && endSession('extension'), extensionGraceMs);
+          extensionGone.unref();
+        }
         changed();
       }
     });
@@ -284,6 +327,7 @@ export function createHub({ port, host = '0.0.0.0', code, auth = memoryAuth(code
       changed();
     },
     close: () => new Promise((resolve) => {
+      clearTimeout(extensionGone);
       for (const ws of clients.keys()) ws.terminate();
       wss.close(() => resolve());
     }),
