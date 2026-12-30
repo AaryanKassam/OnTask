@@ -30,6 +30,7 @@ struct LockSession: Codable {
   var openEnded: Bool
   var auto: Bool
   var latentClosedAt: Double?
+  var otherLock: Bool? // another app locks this phone, so OnTask only keeps time
   var endNote: LockNote?
 
   static let pauseLimit: Double = 15 * 60_000

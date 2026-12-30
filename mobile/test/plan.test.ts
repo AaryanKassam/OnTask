@@ -84,3 +84,12 @@ test('Flowtime and no timer count up, and let go after three hours', () => {
     assert.equal(plan.statusAt(s, BASE + 180 * MIN).locked, false);
   }
 });
+
+test('paused on the computer: the clock stands still, apps stay locked for 15 minutes, then open', () => {
+  const timer = { phase: 'focus' as const, phaseStartedAt: BASE, endsAt: BASE + 25 * MIN, blocksDone: 0, isLong: false, ...plan.RHYTHMS.pomodoro };
+  const s = plan.fromComputer({ id: 'c', task: 't', startedAt: BASE, timer, pausedAt: BASE + 10 * MIN });
+  assert.equal(plan.pausedOnComputer(s), true);
+  assert.deepEqual([plan.statusAt(s, BASE + 20 * MIN).phase, plan.statusAt(s, BASE + 20 * MIN).left, plan.statusAt(s, BASE + 20 * MIN).locked], ['paused', 15 * MIN, true]);
+  assert.equal(plan.statusAt(s, BASE + 25 * MIN).locked, false);
+  assert.equal(plan.pausedOnComputer(plan.fromComputer({ id: 'c', task: 't', startedAt: BASE, timer })), false);
+});

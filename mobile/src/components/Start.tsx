@@ -9,12 +9,12 @@ import { fmtDur, fmtTime } from '@/lib/format';
 import * as lock from '@/lib/lock';
 import { totalMs, type RhythmId } from '@/lib/plan';
 import * as store from '@/lib/store';
-import { gutter, locked, motion, space } from '@/lib/theme';
+import { motion, space } from '@/lib/theme';
 import { useNow } from '@/lib/useNow';
 import { SettingsIcon } from './icons';
 import { Logo, Target } from './Target';
 import { Thoughts } from './Thoughts';
-import { Button, Buttons, Choices, Field, LinkRow, Page, Rows, Stepper, TextButton, Tone, Txt, useTone } from './ui';
+import { Button, Choices, Field, LinkRow, Page, Rows, Stepper, TextButton, Txt, useTone } from './ui';
 
 const RHYTHMS: { value: RhythmId; label: string }[] = [
   { value: 'pomodoro', label: '25/5' },
@@ -30,7 +30,6 @@ export function Start() {
   const { settings, finished, thoughts } = data;
   const [task, setTask] = useState('');
   const now = useNow(20_000);
-  const offer = store.offered(data);
   const length = totalMs(store.rhythmOf(settings), settings.blocks);
 
   return (
@@ -45,12 +44,11 @@ export function Start() {
         </Pressable>
       </View>
 
-      {offer ? <Offer task={offer.task} computer={settings.computer?.name ?? 'your computer'} /> : null}
       {finished ? <Finished finished={finished} today={store.focusedToday(data)} /> : null}
 
       <Animated.View layout={LinearTransition.duration(motion.settle.duration)} style={{ marginTop: space.l, gap: space.m }}>
         <Txt as="heading">What are you working on?</Txt>
-        <Field label="What are you working on?" big placeholder="CS 246 notes" value={task} onChangeText={setTask} maxLength={200} returnKeyType="done" />
+        <Field label="What are you working on?" big value={task} onChangeText={setTask} maxLength={200} returnKeyType="done" />
 
         <View style={{ alignItems: 'center', paddingVertical: space.m, gap: space.m }}>
           <Target size={188} rings={settings.blocks} done={settings.blocks} colors={t} label={`${settings.blocks} focus blocks`} />
@@ -69,7 +67,7 @@ export function Start() {
           ) : null}
           <Stepper label="Blocks" value={settings.blocks} min={1} max={store.MAX_BLOCKS} onChange={(blocks) => store.updateSettings({ blocks })} />
           <LinkRow label="Computer" value={computerState(data)} onPress={() => router.push(settings.computer ? '/settings' : '/pair')} />
-          <LinkRow label="App lock" value={lock.describe(data.lock)} onPress={() => router.push('/locking')} />
+          <LinkRow label="App lock" value={lock.describe(data.lock, settings)} onPress={() => router.push('/locking')} />
           <LinkRow label="Latent" value={settings.latent ? 'On' : 'Off'} onPress={() => router.push('/latent')} />
         </Rows>
         {thoughts.some((th) => !th.done) ? <Thoughts title="Parked" readOnly /> : null}
@@ -82,28 +80,6 @@ function computerState({ settings, remote, active }: ReturnType<typeof store.use
   if (!settings.computer) return 'Pair';
   if (remote.status === 'connected') return active ? 'Connected' : 'Switched off';
   return remote.status === 'connecting' ? 'Connecting' : 'Not in reach';
-}
-
-// The computer is already in a session.
-function Offer({ task, computer }: { task: string; computer: string }) {
-  return (
-    <Tone colors={locked}>
-      <Animated.View entering={FadeInDown.duration(motion.settle.duration)} style={{ marginTop: space.l, marginHorizontal: -gutter, padding: gutter, gap: space.m, backgroundColor: locked.paper }}>
-        <View style={{ gap: space.xs }}>
-          <Txt as="small" muted>
-            Running on {computer}
-          </Txt>
-          <Txt as="heading" numberOfLines={3}>
-            {task}
-          </Txt>
-        </View>
-        <Buttons>
-          <Button flex title="Follow" onPress={store.follow} />
-          <Button flex kind="secondary" title="Not now" onPress={store.decline} />
-        </Buttons>
-      </Animated.View>
-    </Tone>
-  );
 }
 
 function Finished({ finished, today }: { finished: store.Finished; today: number }) {

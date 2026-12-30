@@ -2,10 +2,11 @@ import { SchibstedGrotesk_400Regular } from '@expo-google-fonts/schibsted-grotes
 import { SchibstedGrotesk_500Medium } from '@expo-google-fonts/schibsted-grotesk/500Medium';
 import { SchibstedGrotesk_700Bold } from '@expo-google-fonts/schibsted-grotesk/700Bold';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
-import { load, onAppStateChange, tick, useData } from '@/lib/store';
+import { onNewsTapped } from '@/lib/alerts';
+import { load, onAppStateChange, openNews, tick, useData } from '@/lib/store';
 import { font, useColors } from '@/lib/theme';
 import { usePairingLink } from '@/lib/usePairingLink';
 
@@ -18,7 +19,14 @@ function Engine({ ready }: { ready: boolean }) {
   useEffect(() => {
     load();
     const sub = AppState.addEventListener('change', onAppStateChange);
-    return () => sub.remove();
+    const stop = onNewsTapped((news) => {
+      openNews(news);
+      if (router.canDismiss()) router.dismissAll(); // settings may be open on top
+    });
+    return () => {
+      sub.remove();
+      stop();
+    };
   }, []);
 
   useEffect(() => {

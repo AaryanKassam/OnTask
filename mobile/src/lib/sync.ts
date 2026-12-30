@@ -10,7 +10,8 @@
 import type { ComputerTimer } from './plan.ts';
 
 export interface HubState {
-  session: { id: string; task: string; startedAt: number; source: 'extension' | 'phone'; timer: HubTimer | null } | null;
+  session: { id: string; task: string; startedAt: number; source: 'extension' | 'phone'; timer: HubTimer | null; untitled?: boolean; pausedAt?: number | null } | null;
+  ended?: { id: string; by: string } | null; // the last session to end
   devices: { extension: boolean; phone: boolean };
   phone: { away: boolean; since: number | null; checks: number };
   screen: { app: string; title: string; verdict: 'on' | 'off' | 'ambiguous'; activity: string; reason: string; at: number } | null;

@@ -10,7 +10,7 @@ import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useShar
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fmtClock, fmtTime } from '@/lib/format';
 import * as lock from '@/lib/lock';
-import { statusAt, type Session, type Status } from '@/lib/plan';
+import { pausedOnComputer, statusAt, type Session, type Status } from '@/lib/plan';
 import * as store from '@/lib/store';
 import { gutter, locked, motion, space, useColors } from '@/lib/theme';
 import { useNow } from '@/lib/useNow';
@@ -24,7 +24,10 @@ const PLACEHOLDER_RINGS = 4; // a computer's session doesn't say how many blocks
 export function Focus({ session }: { session: Session }) {
   const now = useNow(500);
   const data = store.useData();
-  const status = statusAt(session, now);
+  const held = pausedOnComputer(session);
+  const live = statusAt(session, now);
+  // Paused on the computer: the clock as it was, for as long as it takes.
+  const status: Status = held ? { ...statusAt(session, session.latentClosedAt!), phase: 'paused', locked: live.locked } : live;
   const open = !status.locked;
   const paper = useColors();
   const colors = open ? paper : locked;
@@ -77,15 +80,16 @@ export function Focus({ session }: { session: Session }) {
             <Target size={size} rings={blocks} done={done} progress={progress} open={status.phase === 'break'} colors={colors} label={`Block ${segment.block}, ${Math.round(status.progress * 100)}% done`} />
           </View>
 
-          <Clock ms={session.openEnded ? now - segment.start : status.left} />
-          <LockLine session={session} status={status} lockStatus={data.lock} />
+          <Clock ms={session.openEnded ? segment.end - segment.start - status.left : status.left} />
+          <LockLine session={session} status={status} lockStatus={data.lock} settings={data.settings} />
 
           <View style={{ marginTop: space.l, gap: space.m }}>
             <Thoughts />
             <Buttons>
+              {held ? <Button flex title="Resume" onPress={store.resume} /> : null}
               {status.phase === 'break' ? <Button flex title="Back to it" onPress={store.skipBreak} /> : null}
               {status.phase === 'focus' && (!planned || segment.block < blocks) ? <HoldButton flex title="Hold for a break" onDone={store.takeBreak} /> : null}
-              <HoldButton flex title={data.startedHere === session.id || session.source !== 'computer' ? 'Hold to end' : 'Hold to leave'} onDone={store.end} />
+              <HoldButton flex title="Hold to end" onDone={store.end} />
             </Buttons>
           </View>
         </ScrollView>
@@ -120,25 +124,36 @@ function heading({ phase }: Status, long: boolean) {
 }
 
 // The one line that matters: are apps locked, and until when.
-function LockLine({ session, status, lockStatus }: { session: Session; status: Status; lockStatus: lock.LockStatus | null }) {
+function LockLine({ session, status, lockStatus, settings }: { session: Session; status: Status; lockStatus: lock.LockStatus | null; settings: store.Settings }) {
   const t = useTone();
   const until = fmtTime(session.segments[status.index].end);
+  if (pausedOnComputer(session)) return <Txt style={{ marginTop: space.xs }}>{status.locked && lock.isReady(lockStatus) && !session.otherLock ? 'Paused on your computer. Your apps stay locked for up to 15 minutes.' : 'Paused on your computer.'}</Txt>;
   if (status.phase === 'paused') {
     const text = waiting(session) ? 'Open Latent and press record to start.' : 'Your clock stopped with Latent’s. Open it to carry on.';
     return <Txt style={{ marginTop: space.xs }}>{text}</Txt>;
+  }
+  if (session.otherLock && lock.canLock) {
+    if (session.source === 'latent' && lockStatus?.kept === 0 && !settings.latentLock && !settings.otherLock) {
+      return (
+        <View style={{ marginTop: space.xs, alignItems: 'flex-start' }}>
+          <TextButton title="No apps are locked. Keep Latent open first." onPress={() => router.push('/locking')} />
+        </View>
+      );
+    }
+    return <Txt muted style={{ marginTop: space.xs }}>{`${settings.otherLock ? 'Your other app' : 'Latent'} does the locking${session.openEnded ? '' : `. Until ${until}`}`}</Txt>;
   }
   if (!lock.isReady(lockStatus)) {
     if (!lock.canLock || status.phase === 'break') return <Txt muted style={{ marginTop: space.xs }}>{session.openEnded ? 'No set length' : `Until ${until}`}</Txt>;
     return (
       <View style={{ marginTop: space.xs, alignItems: 'flex-start' }}>
-        <TextButton title="No apps are locked. Choose some." onPress={() => router.push('/locking')} />
+        <TextButton title="No apps are locked. Turn on app lock." onPress={() => router.push('/locking')} />
       </View>
     );
   }
   return (
     <View style={{ marginTop: space.xs, flexDirection: 'row', alignItems: 'center', gap: space.s }}>
       <LockIcon color={status.locked ? t.ink : t.off} open={!status.locked} />
-      <Txt>{status.locked ? (session.openEnded ? 'Apps locked' : `Apps locked until ${until}`) : `Apps open until ${until}`}</Txt>
+      <Txt>{status.locked ? (session.openEnded ? 'All apps locked' : `All apps locked until ${until}`) : `Apps open until ${until}`}</Txt>
     </View>
   );
 }

@@ -4,6 +4,8 @@
 
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
+import { isRunningInExpoGo } from 'expo';
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { changesAfter, endsAt, type Session } from './plan.ts';
@@ -44,6 +46,54 @@ export async function ensureNotificationPermission(): Promise<boolean> {
   return asked.granted;
 }
 
+// Where the computer can send notifications while OnTask is closed. Null in
+// Expo Go, which can't receive them, and until the app has an Expo project.
+export async function pushToken(): Promise<string | null> {
+  if (!native || isRunningInExpoGo()) return null;
+  const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
+  if (!projectId || !(await Notifications.getPermissionsAsync()).granted) return null;
+  return Notifications.getExpoPushTokenAsync({ projectId }).then(
+    (t) => t.data,
+    () => null, // offline: asked again the next time it connects
+  );
+}
+
+// What a notification from the computer is about.
+export interface News {
+  kind: 'started' | 'ended';
+  id: string;
+}
+
+export function readNews(data: unknown): News | null {
+  if (!data || typeof data !== 'object') return null;
+  const d = data as Record<string, unknown>;
+  if ((d.kind === 'started' || d.kind === 'ended') && typeof d.id === 'string') return { kind: d.kind, id: d.id };
+  // In the background, iOS hands the same thing over as text.
+  for (const text of [d.dataString, d.body]) {
+    if (typeof text !== 'string') continue;
+    try {
+      const news = readNews(JSON.parse(text));
+      if (news) return news;
+    } catch {
+      // not ours
+    }
+  }
+  return null;
+}
+
+// Calls back when one is tapped, including the tap that opened the app.
+export function onNewsTapped(fn: (news: News) => void): () => void {
+  if (!native) return () => {};
+  const take = (r: Notifications.NotificationResponse | null) => {
+    const news = readNews(r?.notification.request.content.data);
+    if (news) fn(news);
+  };
+  take(Notifications.getLastNotificationResponse());
+  Notifications.clearLastNotificationResponse(); // or a reload would answer it again
+  const sub = Notifications.addNotificationResponseReceivedListener(take);
+  return () => sub.remove();
+}
+
 export async function scheduleAt(id: string, at: number, title: string, body: string, sound = true): Promise<void> {
   if (!native) return;
   await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
@@ -55,10 +105,10 @@ export async function scheduleAt(id: string, at: number, title: string, body: st
   }).catch(() => {});
 }
 
-export async function notifyNow(title: string, body: string, sound = true): Promise<void> {
+export async function notifyNow(title: string, body: string, sound = true, news?: News): Promise<void> {
   if (!native) return;
   await Notifications.scheduleNotificationAsync({
-    content: { title, body, ...(sound ? { sound: 'default' } : {}) },
+    content: { title, body, ...(sound ? { sound: 'default' } : {}), ...(news ? { data: { ...news } } : {}) },
     trigger: null,
   }).catch(() => {});
 }

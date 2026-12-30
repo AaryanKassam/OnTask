@@ -39,7 +39,7 @@ export default function SettingsScreen() {
           )}
         </Rows>
         <Rows title="Sessions">
-          <LinkRow label="App lock" value={lock.describe(lockStatus)} onPress={() => router.push('/locking')} />
+          <LinkRow label="App lock" value={lock.describe(lockStatus, settings)} onPress={() => router.push('/locking')} />
           <LinkRow label="Latent" value={settings.latent ? 'On' : 'Off'} onPress={() => router.push('/latent')} />
           <SwitchRow label="Keep the screen on" value={settings.keepAwake} onChange={(keepAwake) => updateSettings({ keepAwake })} />
           {lock.isReady(lockStatus) ? null : <SwitchRow label="Remind me when I leave" value={settings.leaveReminder} onChange={(leaveReminder) => updateSettings({ leaveReminder })} />}

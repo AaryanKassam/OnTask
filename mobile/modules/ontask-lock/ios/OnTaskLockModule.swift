@@ -7,12 +7,9 @@ public class OnTaskLockModule: Module {
     Name("OnTaskLock")
 
     Function("status") { () -> [String: Any?] in
-      let chosen = LockEngine.selection
       return [
         "access": Self.access,
-        "apps": chosen.applicationTokens.count,
-        "categories": chosen.categoryTokens.count,
-        "sites": chosen.webDomainTokens.count,
+        "kept": LockEngine.keptOpen.applicationTokens.count,
         "latentSeen": LockEngine.latentSeen,
         "error": LockEngine.scheduleError,
       ]
@@ -24,13 +21,13 @@ public class OnTaskLockModule: Module {
       return Self.access
     }
 
-    AsyncFunction("pickApps") { (promise: Promise) in
+    AsyncFunction("pickKept") { (promise: Promise) in
       guard let host = self.appContext?.utilities?.currentViewController() else {
         promise.resolve(false)
         return
       }
-      let picker = UIHostingController(rootView: AppPicker(selection: LockEngine.selection) { chosen in
-        if let chosen { LockEngine.selection = chosen }
+      let picker = UIHostingController(rootView: AppPicker(selection: LockEngine.keptOpen) { chosen in
+        if let chosen { LockEngine.keptOpen = chosen }
         host.dismiss(animated: true)
         promise.resolve(chosen != nil)
       })
@@ -78,7 +75,7 @@ private struct AppPicker: View {
   var body: some View {
     NavigationView {
       FamilyActivityPicker(selection: $selection)
-        .navigationTitle("Apps to lock")
+        .navigationTitle("Keep open")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }

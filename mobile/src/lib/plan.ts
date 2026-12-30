@@ -36,8 +36,10 @@ export interface Session {
   openEnded: boolean; // no set length: count up instead of down
   auto: boolean; // started by Latent opening, not by hand
   // When Latent was left. Its clock stops then, so ours does too. Null while
-  // it's open, or when we don't hear from it.
+  // it's open, or when we don't hear from it. For the computer's session, when
+  // it was paused there.
   latentClosedAt: number | null;
+  otherLock?: boolean; // another app locks this phone, so OnTask only keeps time
   endNote?: Note;
 }
 
@@ -101,9 +103,12 @@ export interface ComputerTimer {
 // The computer's session as this phone should follow it. It looks a few blocks
 // ahead, so the lock keeps time when the phone can't hear from the computer,
 // and then opens rather than staying shut on old news.
-export function fromComputer(s: { id: string; task: string; startedAt: number; timer: ComputerTimer | null }): Session {
+//
+// Paused there, the clock stops here as it does when Latent is left: apps stay
+// locked for a while, then open.
+export function fromComputer(s: { id: string; task: string; startedAt: number; timer: ComputerTimer | null; pausedAt?: number | null }): Session {
   const t = s.timer;
-  const base = { id: s.id, task: s.task, source: 'computer' as const, startedAt: s.startedAt, auto: false, latentClosedAt: null, blocks: t?.blocks ?? null };
+  const base = { id: s.id, task: s.task, source: 'computer' as const, startedAt: s.startedAt, auto: false, latentClosedAt: s.pausedAt ?? null, blocks: t?.blocks ?? null };
   if (!t || t.endsAt === null) {
     const start = t?.phaseStartedAt ?? s.startedAt;
     return { ...base, openEnded: true, segments: [{ phase: 'focus', start, end: start + OPEN_LIMIT_MS, block: (t?.blocksDone ?? 0) + 1, long: false }] };
@@ -145,6 +150,8 @@ export function endsAt(s: Session): number {
   const paused = pausedAt(s);
   return paused === null ? last : paused + PAUSE_LIMIT_MS;
 }
+
+export const pausedOnComputer = (s: Session) => s.source === 'computer' && s.latentClosedAt !== null;
 
 export function statusAt(s: Session, now: number): Status {
   if (now >= endsAt(s)) return { phase: 'over', locked: false, index: s.segments.length - 1, left: 0, progress: 1 };

@@ -15,7 +15,8 @@ enum LockEngine {
 
   private static let maxActivities = 18 // iOS allows 20
   private static let sessionKey = "session"
-  private static let selectionKey = "selection"
+  private static let keptOpenKey = "keptOpen"
+  private static let maxKept = 50 // the most exceptions iOS takes
   private static let latentPlanKey = "latentPlan"
   private static let latentSeenKey = "latentSeen"
   private static let notePrefix = "ontask-segment-"
@@ -41,10 +42,12 @@ enum LockEngine {
   static var session: LockSession? { read(LockSession.self, sessionKey) }
   static var latentSeen: Double? { defaults?.object(forKey: latentSeenKey) as? Double }
 
-  static var selection: FamilyActivitySelection {
-    get { read(FamilyActivitySelection.self, selectionKey) ?? FamilyActivitySelection() }
+  // What stays open while everything else is locked. Choosing a whole category
+  // means every app in it, since iOS only takes single apps as exceptions.
+  static var keptOpen: FamilyActivitySelection {
+    get { read(FamilyActivitySelection.self, keptOpenKey) ?? FamilyActivitySelection(includeEntireCategory: true) }
     set {
-      write(newValue, selectionKey)
+      write(newValue, keptOpenKey)
       refresh() // changing the list mid-block applies straight away
     }
   }
@@ -65,15 +68,14 @@ enum LockEngine {
   // and any number of times.
   static func refresh() {
     // iOS can wake the extension a moment early.
-    guard let session, session.locked(at: now + 1000) else {
+    guard let session, session.otherLock != true, session.locked(at: now + 1000) else {
       store.clearAllSettings()
       return
     }
-    let chosen = selection
-    store.shield.applications = chosen.applicationTokens.isEmpty ? nil : chosen.applicationTokens
-    store.shield.applicationCategories = chosen.categoryTokens.isEmpty ? nil : .specific(chosen.categoryTokens)
-    store.shield.webDomains = chosen.webDomainTokens.isEmpty ? nil : chosen.webDomainTokens
-    store.shield.webDomainCategories = chosen.categoryTokens.isEmpty ? nil : .specific(chosen.categoryTokens)
+    // Every app and site. iOS never locks the app that asks, so OnTask stays open.
+    let kept = keptOpen
+    store.shield.applicationCategories = .all(except: Set(kept.applicationTokens.prefix(maxKept)))
+    store.shield.webDomainCategories = .all(except: Set(kept.webDomainTokens.prefix(maxKept)))
   }
 
   // Ask iOS to wake the monitor extension at every moment the lock changes.

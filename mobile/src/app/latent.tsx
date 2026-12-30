@@ -1,8 +1,9 @@
 // Running alongside Latent. Latent has no public connection, so iPhone's own
 // Shortcuts automations tell OnTask when it opens and closes.
 
+import { router } from 'expo-router';
 import { Linking, View } from 'react-native';
-import { Button, Page, Rows, Steps, SwitchRow, Txt } from '@/components/ui';
+import { Button, LinkRow, Page, Rows, Steps, SwitchRow, Txt } from '@/components/ui';
 import { ago } from '@/lib/format';
 import * as lock from '@/lib/lock';
 import { rhythmOf, updateSettings, useData } from '@/lib/store';
@@ -18,12 +19,16 @@ export default function LatentScreen() {
   return (
     <Page modal footer={settings.latent && lock.canLock ? <Button kind={heard ? 'secondary' : 'primary'} title="Open Shortcuts" onPress={() => Linking.openURL('shortcuts://').catch(() => {})} /> : undefined}>
       <View style={{ gap: space.l }}>
-        <Txt muted>Latent records you. OnTask locks your apps for each block and opens them on your break.</Txt>
+        <Txt muted>Latent records you. OnTask locks every app for each block and opens them on your break.</Txt>
         <Rows>
           <SwitchRow label="Use with Latent" value={settings.latent} onChange={(latent) => updateSettings({ latent })} />
           {settings.latent && lock.canLock ? (
             <SwitchRow label="Start when Latent opens" hint={heard ? undefined : 'Needs the connection below'} value={settings.latentAutoStart} onChange={(latentAutoStart) => updateSettings({ latentAutoStart })} />
           ) : null}
+          {settings.latent && lock.canLock ? (
+            <SwitchRow label="Latent locks every app" hint="Then OnTask won’t. If it locks a few, leave this off." value={settings.latentLock} onChange={(latentLock) => updateSettings({ latentLock })} />
+          ) : null}
+          {settings.latent && lock.canLock && !settings.latentLock && !settings.otherLock && !status?.kept ? <LinkRow label="Keep Latent open" value="Needed" onPress={() => router.push('/locking')} /> : null}
         </Rows>
 
         {settings.latent ? (
@@ -31,7 +36,7 @@ export default function LatentScreen() {
             <View style={{ gap: space.s }}>
               <Txt as="strong">In Latent</Txt>
               <Txt>
-                Choose Pomodoro with {focusMin} minutes of focus and {breakMin} of break. Turn off its own app blocking, or your apps stay locked on breaks until both agree.
+                Choose Pomodoro with {focusMin} minutes of focus and {breakMin} of break.{settings.latentLock ? '' : ' Turn off its own app blocking, or those apps can stay locked on your breaks.'}
               </Txt>
             </View>
             {lock.canLock ? (

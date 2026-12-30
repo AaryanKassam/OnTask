@@ -3,9 +3,7 @@ import { requireOptionalNativeModule } from 'expo';
 
 export interface NativeLockStatus {
   access: 'undetermined' | 'denied' | 'approved';
-  apps: number;
-  categories: number;
-  sites: number;
+  kept: number; // apps that stay open
   latentSeen: number | null; // when a Latent automation last ran
   error: string | null;
 }
@@ -13,7 +11,7 @@ export interface NativeLockStatus {
 interface OnTaskLockModule {
   status(): NativeLockStatus;
   requestAccess(): Promise<NativeLockStatus['access']>;
-  pickApps(): Promise<boolean>;
+  pickKept(): Promise<boolean>;
   apply(session: string | null): void;
   session(): string | null;
   setLatentPlan(session: string | null): void;

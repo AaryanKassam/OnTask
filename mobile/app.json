@@ -36,11 +36,19 @@
     },
     "plugins": [
       "expo-router",
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
       [
         "expo-notifications",
         {
-          "color": "#1f5c42"
+          "color": "#1f5c42",
+          "enableBackgroundRemoteNotifications": true
         }
       ],
       "expo-font",
@@ -48,7 +56,9 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "OnTask uses the camera to scan the pairing code shown on your computer."
+          "cameraPermission": "OnTask uses the camera to scan the pairing code shown on your computer.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       [
@@ -66,6 +76,12 @@
     "experiments": {
       "typedRoutes": true
     },
-    "backgroundColor": "#f4f5f2"
+    "backgroundColor": "#f4f5f2",
+    "extra": {
+      "eas": {
+        "projectId": "8e266317-9c56-4515-91ef-7cffd0ab72f2"
+      }
+    },
+    "owner": "a8kassam"
   }
 }
