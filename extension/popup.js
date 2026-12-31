@@ -232,7 +232,7 @@ function update(v) {
     const t = s.timer;
     const onBreak = t?.phase === 'break';
     const c = s.current;
-    status = onBreak ? 'On a break' : s.pausedAt ? 'Paused' : s.untitled ? 'No task yet' : !c ? 'Paused' : c.checking ? 'Checking' : VERDICT_TEXT[c.verdict] ?? 'Checking';
+    status = onBreak ? 'On a break' : s.pausedAt ? 'Paused' : s.untitled ? 'No task yet' : !c ? 'Paused' : c.checking && c.verdict !== 'on' ? 'Checking' : VERDICT_TEXT[c.verdict] ?? 'Checking';
     tone = onBreak || s.pausedAt ? '' : c?.verdict ?? '';
 
     const open = !t || t.endsAt === null; // Flowtime, or no timer: count up
@@ -401,8 +401,7 @@ if (PHONE) {
   };
 }
 
-// Chrome's own model. It only downloads after a click, and carries on if the
-// panel closes.
+// Chrome's own model. It only downloads after a click.
 const MODEL_TEXT = { available: 'With Chrome’s AI', downloading: 'Downloading', downloadable: 'By title only', unavailable: 'By title only' };
 async function showModel() {
   const state = await modelState();

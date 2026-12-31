@@ -6,7 +6,9 @@ Notices when you've drifted off task and helps you back, without nagging you for
 - **Companion (Mac):** watches your screen with an AI model running on your own Mac, and links your phone or iPad.
 - **Phone app (iPhone, Android):** runs a focus session on its own, alongside Latent, or following your computer. On iPhone it locks every app during focus, except any you keep open, and opens them all on your break.
 
-No online services or AI APIs. The only model is the one running on your Mac.
+No online services or AI APIs. Every model runs on your own computer: Chrome's built-in one for pages, and the companion's for the whole screen.
+
+**On the Chrome Web Store:** the extension on its own, without the phone. `npm run pack` makes it from this same code.
 
 ## Demo
 
@@ -25,7 +27,7 @@ https://github.com/user-attachments/assets/be4bcde3-9a71-41a7-8cbc-2895da7ba170
 
 From then on, opening Chrome starts everything, and your phone finds your Mac on its own. Full steps and troubleshooting: [docs/SETUP.md](docs/SETUP.md).
 
-The extension also works on its own (step 3 only). It then judges tabs by their titles instead of looking at the screen.
+The extension also works on its own (step 3 only). It then reads the page with Chrome's built-in AI where that's available, and otherwise judges tabs by their titles.
 
 ## Chrome extension
 
@@ -58,7 +60,7 @@ Building it, testing the lock and submitting it: [docs/PHONE.md](docs/PHONE.md).
 
 ## Privacy
 
-- The extension reads each tab's address and title, and the text on screen when you go still.
+- The extension reads the address, title and text of the page in front of you.
 - Screenshots, screen text and model judgments stay on your Mac. Screenshots are deleted as soon as they're judged.
 - Your phone and Mac talk directly over your own Wi-Fi. The one exception is notifications to a phone with OnTask closed, which go through Expo and Apple and say only that a session started or ended, never the task.
 
@@ -80,14 +82,14 @@ OnTask is a working prototype, not a published product.
 | `extension/` | The Chrome extension (Manifest V3, plain JavaScript, no build step) |
 | `companion/` | The Mac companion (Node.js): device hub, screen watcher, Chrome launcher setup |
 | `mobile/` | The phone app (Expo / React Native, TypeScript) |
-| `docs/` | [Setup guide](docs/SETUP.md), [phone app guide](docs/PHONE.md), [privacy policy](docs/PRIVACY.md) and [the research behind the design](docs/RESEARCH.md) |
+| `docs/` | [Setup guide](docs/SETUP.md), [phone app guide](docs/PHONE.md), [privacy policy](docs/PRIVACY.md), [terms](docs/TERMS.md), [decisions and why](docs/DECISIONS.md) and [the research behind the design](docs/RESEARCH.md) |
 
 **Tests and checks:**
 
 ```sh
-node --test extension/test/          # extension: sessions, timers, reading prompts
+npm ci && npm test                   # extension: sessions, timers, reading prompts, what goes to the store
+npm run pack && npm run speed        # the store ZIP, then every response within 500 ms in a real Chromium
 cd companion && npm test             # companion: pairing, hub, native messaging, end to end
 cd mobile && npm test && npx tsc --noEmit && npx expo lint
 cd mobile && npm run test:swift      # the same session rules, as iOS runs them
-node scripts/pack-extension.mjs      # the ZIP for the Chrome Web Store
 ```

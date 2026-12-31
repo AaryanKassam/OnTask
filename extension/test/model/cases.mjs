@@ -15,6 +15,8 @@ export const JUDGE = [
   ['Chemistry lab report on titration', p('reddit.com', 'r/nba - Game thread', 'Post game thread. Comments. Sorted by best.'), 'off'],
   ['Essay on the causes of World War I', p('britannica.com', 'Franz Ferdinand, Archduke of Austria-Este', 'His assassination in Sarajevo in 1914 was the immediate cause of the war between Austria-Hungary and Serbia.'), 'on'],
   ['Essay on the causes of World War I', p('jstor.org', 'The July Crisis and the Balance of Power on JSTOR', 'Abstract. This article reconsiders alliance commitments in 1914.'), 'on'],
+  ['Essay on the causes of World War I', p('youtube.com', 'World Cup 2026: the best goals - YouTube', 'Official highlights. Every goal from the group stage.'), 'off'],
+  ['Essay on the causes of World War I', p('youtube.com', 'How World War I started, explained - YouTube', 'Alliances, mobilisation and the July Crisis of 1914.'), 'on'],
   ['Essay on the causes of World War I', p('netflix.com', 'Netflix', 'Continue watching. Trending now. Top 10 TV shows today.'), 'off'],
   ['Essay on the causes of World War I', p('chess.com', 'Play chess online - Chess.com', 'New game. 10 min rapid. Play a friend. Puzzles.'), 'off'],
   ['Build a React login form', p('stackoverflow.com', 'useState not updating immediately after submit', 'I have an onSubmit handler that calls setEmail and then logs the old value.'), 'on'],

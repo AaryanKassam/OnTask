@@ -59,9 +59,10 @@ await page.screenshot({ path: join(out, '3-panel.png') });
 // Two minutes somewhere else.
 await page.goto('https://sports.example.com/deadline');
 await pause(1500);
-await change({ driftStart: Date.now() - 4 * MIN - 5000 });
+await change({ driftStart: Date.now() - 4 * MIN - 5000, current: { ...(await app.state()).current, verdict: 'off' } });
 await panel.evaluate(() => chrome.alarms.create('dwell', { when: Date.now() }));
-await pause(1500);
+await page.locator('ontask-prompt').waitFor({ state: 'attached', timeout: 20_000 });
+await pause(400);
 await page.screenshot({ path: join(out, '2-drift.png') });
 
 // The small tile: the target, on OnTask's green.

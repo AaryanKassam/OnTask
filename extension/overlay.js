@@ -215,8 +215,8 @@
       });
     } else {
       draw({
-        title: `Off task for ${since(p.driftStart)}`,
-        body: `You’re on ${p.domain}. You were working on “${p.task}”.`,
+        title: p.unsure ? 'Is this for your task?' : `Off task for ${since(p.driftStart)}`,
+        body: p.unsure ? `You’re on ${p.domain}, and working on “${p.task}”.` : `You’re on ${p.domain}. You were working on “${p.task}”.`,
         onClose: 'drift-snooze',
         closeLabel: 'Remind me in 5 minutes',
         actions: [

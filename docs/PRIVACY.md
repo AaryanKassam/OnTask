@@ -1,13 +1,16 @@
 # OnTask privacy policy
 
-Last updated: 28 December 2026
+Last updated: 31 December 2026
 
-OnTask has no accounts, no ads and no servers. What it learns about you stays on your own devices. Notifications to a paired phone pass through Expo and Apple, and never say what you're working on.
+OnTask has no accounts, no ads and no servers. What it learns about you stays on your own devices.
+
+The version on the Chrome Web Store is the Chrome extension on its own. The Mac companion and the phone app are separate, and the parts about them below apply only if you install them.
 
 ## Chrome extension
 
 - **Tabs.** During a session it reads the address and title of the tab you're looking at, to judge whether it fits the task you set. If you don't say what the task is, it guesses from that same page, never from your other tabs.
-- **Page text.** When you stop typing and scrolling for a minute, it reads the text on the page to tell reading from being away. The text is not saved.
+- **Page text.** It reads the text on the page you're looking at in three cases: to guess your task when you haven't said it, to judge a page whose title doesn't settle it, and to tell reading from being away when you've been still for a minute. The text is not saved.
+- **Chrome's own AI.** If your Chrome has its built-in model, that text and the page's title are given to it. It runs on your computer. Chrome downloads it from Google once, after you click Download. Nothing about you or the page is sent.
 - **Saved on your computer.** Your settings, the current session and a summary of your last 30 sessions: the task, its times, and the sites you drifted to. Removing the extension deletes them.
 
 ## Mac companion (optional)
@@ -25,7 +28,9 @@ OnTask has no accounts, no ads and no servers. What it learns about you stays on
 
 ## Sharing
 
-Apart from the notifications above, OnTask doesn't sell, share or upload any of this. Nothing is sent to the developer.
+Apart from the notifications to a paired phone, OnTask doesn't share or upload any of this. Nothing is sold, and nothing is sent to the developer.
+
+OnTask's use of information complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies), including the Limited Use requirements. It's used only to notice when you've left your task and help you back to it.
 
 ## Questions
 

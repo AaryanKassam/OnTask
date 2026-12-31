@@ -10,3 +10,4 @@ dist/
 
 # test tools at the root
 /node_modules/
+/.claude/

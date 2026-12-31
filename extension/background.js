@@ -37,6 +37,7 @@ const ELSEWHERE_RETRY_MS = 2 * 60_000; // the same, for other apps
 const ASK_LIMIT = 3; // pages an unanswered question follows you to before it gives up
 const EXPIRE_MS = 15_000; // "Reading?" and "Still with it?" go away this long after you move
 const AWAY_LIMIT_MS = 60 * 60_000; // gone this long: the session ended when you left
+const READ_LIMIT_MS = 2000; // a page that takes longer to hand over its text goes by its title
 const GLANCE_MS = 1000; // pages left sooner than this aren't worth reading
 const MODEL_CHECK_MS = 60_000; // how often to ask Chrome whether its model is there
 const RESUME_WITHIN_MS = 30 * 60_000; // offer to pick a session back up after a restart
@@ -638,8 +639,10 @@ async function evaluate() {
         // page off task while it's looking; it's "checking" until it answers.
         syncSend({ type: 'check-now' });
         await applyVerdict(s, guess.verdict === 'on' ? guess : { verdict: 'ambiguous', reason: 'Checking the screen' });
-      } else if (guess.verdict !== 'on' && (await modelReady())) {
-        await applyVerdict(s, { verdict: 'ambiguous', reason: 'Checking the page' });
+      } else if ((guess.verdict !== 'on' || isDistraction(page.domain)) && (await modelReady())) {
+        // One shared word is thin evidence on YouTube: an essay on World War I
+        // would make a World Cup video work.
+        await applyVerdict(s, guess.verdict === 'on' ? guess : { verdict: 'ambiguous', reason: 'Checking the page' });
         s.current.checking = true;
         judgeFromPage(page, s.task, guess);
       } else {
@@ -652,13 +655,21 @@ async function evaluate() {
   await saveState(s);
 }
 
-let model = { ready: false, checkedAt: -Infinity };
+// Chrome can take most of a second to say whether its model is there, so this
+// goes by its last answer and asks again on the side.
+let modelCheckedAt = -Infinity;
 async function modelReady() {
-  if (Date.now() - model.checkedAt > MODEL_CHECK_MS) model = { ready: (await modelState()) === 'available', checkedAt: Date.now() };
-  return model.ready;
+  if (Date.now() - modelCheckedAt > MODEL_CHECK_MS) checkModel();
+  const { modelReady: ready = false } = await chrome.storage.session.get('modelReady');
+  return ready;
 }
+async function checkModel() {
+  modelCheckedAt = Date.now();
+  await chrome.storage.session.set({ modelReady: (await modelState()) === 'available' });
+}
+checkModel();
 
-// The title didn't settle it, so Chrome's model reads the page. It takes a
+// The title isn't enough to go on, so Chrome's model reads the page. It takes a
 // second or two: only the page they're still on is read, and the answer is
 // dropped if the task has changed by the time it comes.
 let reading = 0;
@@ -671,26 +682,22 @@ async function judgeFromPage(page, task, fromTitle) {
   await locked(async () => {
     const s = await loadState();
     if (s.mode !== 'active' || s.untitled || s.task !== task || s.screenWatching) return;
-    const result = answer ?? fromTitle;
-    remember(s, page, result);
+    const disagree = answer?.verdict === 'off' && fromTitle.verdict === 'on';
+    const result = disagree ? { ...answer, verdict: 'ambiguous' } : answer ?? fromTitle;
+    if (!s.allowPages.includes(cacheKey(page))) remember(s, page, result);
     if (s.current?.checking && samePage(page, s.current)) {
-      s.current.checking = false;
-      if (!studyActive(s)) {
-        accrue(s, Date.now());
-        await applyVerdict(s, result);
-      }
+      accrue(s, Date.now());
+      await applyVerdict(s, result);
     }
     await saveState(s);
   });
 }
 
 async function pageText(tabId) {
-  try {
-    const [frame] = await chrome.scripting.executeScript({ target: { tabId }, func: readVisiblePage, injectImmediately: true });
-    return frame.result.lines.join('\n');
-  } catch {
-    return ''; // a PDF, or a page Chrome doesn't let extensions read
-  }
+  const read = run(tabId, readVisiblePage).then(([frame]) => frame.result.lines.join('\n'));
+  const giveUp = new Promise((r) => setTimeout(r, READ_LIMIT_MS, '')); // the page isn't responding
+  // Nothing to read in a PDF, or a page Chrome doesn't let extensions read.
+  return Promise.race([read, giveUp]).catch(() => '');
 }
 
 // With no phone paired, only half the distraction is covered. Asked once a
@@ -715,6 +722,7 @@ async function applyVerdict(s, { verdict, reason }) {
   const c = s.current;
   c.verdict = verdict;
   c.reason = reason;
+  c.checking = false; // an answer still on its way doesn't replace this one
   if (verdict === 'on') {
     if (!c.external) s.lastOnTask = { tabId: c.tabId, url: c.url };
     await resetDrift(s);
@@ -774,7 +782,7 @@ async function onDwell() {
   s.promptTimes.push(now);
   s.lastDriftPromptAt = now;
   if (s.prompt) await hidePrompt(s);
-  s.prompt = newPrompt('drift', { task: s.task, domain: c.domain, pageKey: cacheKey(c), single: isDistraction(c.domain), driftStart: s.driftStart });
+  s.prompt = newPrompt('drift', { task: s.task, domain: c.domain, pageKey: cacheKey(c), single: isDistraction(c.domain), unsure: c.verdict === 'ambiguous', driftStart: s.driftStart });
   await showPrompt(s);
   await scheduleDwell(s);
   await saveState(s);
@@ -921,7 +929,7 @@ async function showPrompt(s) {
     if (now.prompt?.id !== p.id) return;
     now.prompt.tabIds = now.prompt.tabIds.filter((id) => id !== c.tabId);
     now.prompt.shownUrls = now.prompt.shownUrls.filter((x) => x !== place);
-    if (now.current) await showInWindow(now);
+    if (now.current && !now.current.external) await showInWindow(now);
     await saveState(now);
   }));
 }

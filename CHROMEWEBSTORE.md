@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — OnTask
 
-> Last Updated: 2026-12-28
+> Last Updated: 2026-12-31. This is for the version without the phone, made by `npm run pack`.
 
 ## Store Listing
 
@@ -25,9 +25,9 @@ How to use it:
 2. Pick a timer.
 3. Work. If you stay on something unrelated, a small card offers to take you back.
 
-Optional: the free OnTask companion app for Mac adds on-screen understanding (so a lecture video counts toward your studies) and links your phone or iPad to follow your session.
+Reads the page, not only its title: on computers that support Chrome's built-in AI, OnTask can tell that a lecture on YouTube is part of your studies. The AI is one download of about 4 GB, offered from OnTask's panel, and you can skip it. Without it, pages are judged by their titles.
 
-Privacy: OnTask judges your tabs on your own computer. It doesn't send your browsing anywhere, has no accounts and no ads.
+Privacy: OnTask reads the address, title and text of the page in front of you, to judge it against your task. All of that happens on your own computer and none of it is sent anywhere. No accounts, no ads.
 
 **Category**
 Productivity
@@ -46,24 +46,24 @@ English
 | Screenshot 1 | 1280×800 | ✅ Ready | `docs/store/1-ask.png` |
 | Screenshot 2 | 1280×800 | ✅ Ready | `docs/store/2-drift.png` |
 | Screenshot 3 | 1280×800 | ✅ Ready | `docs/store/3-panel.png` |
-| Small Promo Tile | 440×280 | ⬜ Not created | |
+| Small Promo Tile | 440×280 | ✅ Ready | `docs/store/tile.png` |
 
 ### Screenshot Notes
 
-Taken from the packed extension on made-up pages. The times in the panel are example numbers.
+Taken from the packed extension on made-up pages by `node scripts/store-images.mjs`. The times in the panel are example numbers.
 
 ## Permissions Justification
 
 | Permission | Type | Justification |
 |------------|------|---------------|
-| `tabs` | permissions | Reads the address and title of the tab you're looking at, which is how OnTask tells whether the page relates to the task you set, and lets "Back to task" switch you to your last on-task tab. |
+| `tabs` | permissions | Reads the address and title of the tab you're looking at, which is how OnTask tells whether the page relates to the task you set, and lets "Back to task" switch you to your last on-task tab. The host permission alone doesn't cover PDFs opened from your computer unless you also turn on file access, and lecture notes are often that. |
 | `storage` | permissions | Saves your settings, the current session and your past session summaries on your computer. |
 | `alarms` | permissions | Runs the focus timer and the "you've been off task for 2 minutes" check, which must survive the background script being suspended. |
-| `scripting` | permissions | Shows OnTask's small prompt cards (for example "You're off task") on the page you're viewing, and reads the visible text of the page when you go still, to tell reading from being away. |
+| `scripting` | permissions | Shows OnTask's small prompt cards (for example "You're off task") on the page you're viewing, and reads the visible text of the page to guess your task, judge a page whose title isn't enough, and tell reading from being away. |
 | `idle` | permissions | Notices when you've stopped typing and scrolling, so OnTask can ask whether you're reading and pause the clock when you've stepped away. |
 | `offscreen` | permissions | Plays the short alert chime, which the background script can't do itself. |
-| `nativeMessaging` | permissions | Optional: starts and talks to the OnTask companion app on your Mac, if you've installed it, for on-screen understanding and phone linking. |
-| `<all_urls>` | host_permissions | The task you set can involve any website (course sites, documents, references), so prompt cards and the reading check must work on whichever page you're on. OnTask doesn't change pages or read them in the background; it only reads the visible text when you've gone still, and only on your computer. |
+| `nativeMessaging` | optional_permissions | Asked for only if you click Connect beside "Mac companion" in settings. Starts and talks to the OnTask companion app on your Mac, which also understands apps outside Chrome. |
+| `<all_urls>` | host_permissions | The task you set can involve any website (course sites, documents, references), so prompt cards and the page check must work on whichever page you're on. OnTask reads only the page in front of you, never other tabs, and only on your computer. |
 
 ## Privacy & Data Use
 
@@ -81,9 +81,9 @@ Taken from the packed extension on made-up pages. The times in the panel are exa
 | Location | No | No | | No |
 | Web history | Yes (current tab's address and title) | No | Judging whether the page relates to your task; session summary | No |
 | User activity | Yes (whether you're typing/scrolling) | No | Telling reading from being away | No |
-| Website content | Yes (visible text, only when you go still) | No | Estimating reading time | No |
+| Website content | Yes (visible text of the page in front) | No | Guessing the task, judging the page, estimating reading time | No |
 
-Notes: with the optional Mac companion installed, page text and screenshots are handled by that app on the same computer. If you pair a phone, the task name and timer are sent to your own phone over your own Wi-Fi. When that phone has the OnTask app closed, the companion app can send it a notification that a session started or ended, through Expo's push service, with no task name or browsing data. Nothing else goes to any server.
+Notes: Chrome's built-in AI runs on the computer, so page text given to it isn't transmitted. **Remote code:** none. With the optional Mac companion, page text and screenshots are handled by that app on the same computer. The store version can't pair a phone.
 
 ### Data Use Certification
 - [x] Data is NOT sold to third parties
@@ -93,7 +93,7 @@ Notes: with the optional Mac companion installed, page text and screenshots are 
 ## Privacy Policy
 
 **Privacy Policy URL**
-https://github.com/AaryanKassam/OnTask/blob/main/docs/PRIVACY.md (live once pushed; the repo must be public)
+https://github.com/AaryanKassam/OnTask/blob/main/docs/PRIVACY.md (checked 2026-12-31: public. Push the updated policy before submitting)
 
 ## Distribution
 
@@ -109,14 +109,16 @@ https://github.com/AaryanKassam/OnTask/blob/main/docs/PRIVACY.md (live once push
 
 ## Before uploading
 
-- Run `node scripts/pack-extension.mjs` and upload the ZIP it prints. It leaves out the tests and the manifest's `"key"`, which the store refuses.
-- The store assigns its own ID. Add it to `allowed_origins` in `companion/scripts/setup.js`, or the companion won't start for store installs.
-- `<all_urls>` together with `scripting` and `nativeMessaging` will likely mean a longer review.
+- Run `npm test`, `npm run pack` and `npm run speed`, then upload the ZIP that `pack` prints. It has no phone pairing, no tests, and no `"key"`, which the store refuses.
+- Turn on 2-Step Verification for the developer account. The store requires it.
+- `<all_urls>` together with `scripting` will likely mean a longer review.
+- The store assigns its own ID. The Mac companion only answers IDs in `allowed_origins` (`companion/scripts/setup.js`), so until that one is added, Connect won't find it for store installs.
 
 ## Version History
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.6.0 | 2026-12-31 | First for the store. No phone; reads pages with Chrome's built-in AI; pause and a small panel; every response within half a second | Ready to upload |
 | 0.5.0 | 2026-12-28 | New look; Back to task reopens the page you left; pages are judged again when their title changes; sessions survive sleep, restarts and updates; changing the task keeps the timer and phone; break links removed | Draft |
 | 0.4.0 | 2026-10-19 | Manage opens the Devices tab directly; the panel spots an out-of-date background and offers a reload; clearer companion errors | Draft |
 | 0.3.0 | 2026-10-16 | Reading-aware idle checks, Devices tab, paired devices list, native companion launch | Draft |
@@ -124,7 +126,8 @@ https://github.com/AaryanKassam/OnTask/blob/main/docs/PRIVACY.md (live once push
 ## Review Notes
 
 ### Known Issues / Limitations
-- Without the Mac companion, pages are judged by their titles only.
+- Without Chrome's AI or the Mac companion, pages are judged by their titles only.
+- Chrome's AI needs 22 GB of free space and either a graphics card with more than 4 GB of memory or 16 GB of RAM. Its first answer after Chrome starts can take 20 seconds or more; until then the page shows "Checking".
 - The reading prompt for PDFs opens in a small window that may sit behind Chrome.
 
 ### Rejection History

@@ -79,7 +79,10 @@ for (let i = 0; i < ROUNDS; i++) {
   const cdp = await context.browser().newBrowserCDPSession();
   await ready('the background to stop', async () => {
     const target = (await cdp.send('Target.getTargets')).targetInfos.find((x) => x.type === 'service_worker' && x.url.includes(app.id));
-    if (target) await cdp.send('Target.closeTarget', { targetId: target.targetId });
+    if (target) {
+      await cdp.send('Target.closeTarget', { targetId: target.targetId });
+      await new Promise((r) => setTimeout(r, 200)); // asking again sooner keeps it alive
+    }
     return !target;
   });
   const panel = await context.newPage();

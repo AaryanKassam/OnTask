@@ -11,7 +11,7 @@ const MIN = 60_000;
 // Chrome's own model, with the test deciding what it says and when.
 const model = { state: 'available', asked: [], answer: () => ({}) };
 globalThis.LanguageModel = {
-  availability: async () => model.state,
+  availability: () => model.checking ?? Promise.resolve(model.state),
   create: () => model.loading ?? Promise.resolve({
     clone: async () => ({
       destroy() {},
@@ -98,6 +98,46 @@ test('the model alone never calls a page off task; a known distraction and the m
   await t.visit(8, 'https://www.youtube.com/watch?v=x', 'Best saves - YouTube');
   await wait(1100);
   assert.equal(t.state().current.verdict, 'off');
+});
+
+test('one shared word on a distraction site isn’t enough, and a disagreement is only a maybe', async () => {
+  model.answer = () => ({ about: 'Football goals', verdict: 'off' });
+  await t.visit(12, 'https://www.youtube.com/watch?v=t', 'Titration FC best goals - YouTube');
+  assert.equal(t.state().current.verdict, 'on', 'until it has been read');
+  await wait(1100);
+  assert.equal(t.state().current.verdict, 'ambiguous');
+});
+
+test('“This counts” stands, even if the model was still reading', async () => {
+  let say;
+  model.answer = () => new Promise((r) => (say = r));
+  await t.visit(13, 'https://www.youtube.com/watch?v=z', 'Relaxing rain - YouTube');
+  await wait(1100);
+  t.session.state.driftStart = t.now - 10 * MIN;
+  await t.fire('dwell');
+  await t.answer('drift-allow');
+  assert.equal(t.state().current.verdict, 'on');
+  say({ about: 'Rain sounds', verdict: 'off' });
+  await t.settle();
+  assert.equal(t.state().current.verdict, 'on');
+});
+
+test('asking Chrome whether the model is there doesn’t hold up a press', async () => {
+  model.checking = new Promise(() => {});
+  t.now += 2 * MIN;
+  await t.visit(14, 'https://d.test/', 'Something new');
+  await answered({ type: 'pause' });
+  await answered({ type: 'unpause' });
+  model.checking = null;
+});
+
+test('a page that can’t be read in time is judged by its title', async () => {
+  model.answer = () => ({ about: 'By its title', verdict: 'unsure' });
+  t.now += 2 * MIN;
+  t.tabs.push({ id: 15, windowId: 1, status: 'complete', stuck: true });
+  await t.visit(15, 'https://e.test/', 'Stuck page');
+  await wait(3300);
+  assert.equal(t.state().current.reason, 'By its title');
 });
 
 test('an answer about the last task is dropped', async () => {
