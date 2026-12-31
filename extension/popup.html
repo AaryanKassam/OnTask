@@ -10,6 +10,9 @@
   <header>
     <span class="brand" id="brand">OnTask</span>
     <span id="status" class="status" role="status"></span>
+    <button id="reduce" class="icon" type="button" aria-label="Smaller view" title="Smaller view">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 2.5V8H2.5M12 17.5V12h5.5M8 8 2.5 2.5M12 12l5.5 5.5" /></svg>
+    </button>
     <button id="settings-toggle" class="icon" type="button" aria-label="Settings" aria-expanded="false" title="Settings">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h9M15 6h3M2 14h3M9 14h9" /><path d="M11 3.5h4v5h-4zM5 11.5h4v5H5z" /></svg>
     </button>
@@ -22,6 +25,14 @@
 
   <div id="home">
     <main id="main"></main>
+    <button id="expand" class="link small" type="button">Expand</button>
+    <div id="offer-phone" hidden>
+      <p>No phone is paired, so its apps stay open.</p>
+      <div class="split">
+        <button id="offer-pair" class="secondary" type="button">Pair a phone</button>
+        <button id="offer-never" class="link small" type="button">Don’t ask again</button>
+      </div>
+    </div>
     <section class="rows">
       <label class="line">
         <span>Timer</span>

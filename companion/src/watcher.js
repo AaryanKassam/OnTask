@@ -9,7 +9,6 @@
 import * as defaultMac from './mac.js';
 import { judgeScreen } from './vision.js';
 
-const EXTENSION_BROWSERS = ['Google Chrome', 'Google Chrome Canary', 'Chromium', 'Brave Browser', 'Microsoft Edge', 'Arc'];
 const AWAY_APPS = ['loginwindow', 'ScreenSaverEngine']; // locked or screensaver
 const RECHECK_MS = 2 * 60_000;
 const PROMPTS_PER_HOUR = 6;
@@ -49,6 +48,18 @@ export function createWatcher({ hub, model, intervalSec = 20, dwellSec = 120, lo
       return;
     }
 
+    if (session.pausedAt) {
+      reset();
+      hub.setWatcher('idle', 'Paused');
+      return;
+    }
+
+    if (session.untitled) {
+      reset(); // nothing to judge against until Chrome has asked
+      hub.setWatcher('idle', 'Waiting to hear what the task is');
+      return;
+    }
+
     let front;
     try {
       front = await mac.frontmost();
@@ -76,7 +87,7 @@ export function createWatcher({ hub, model, intervalSec = 20, dwellSec = 120, lo
       // The model takes a few seconds. If the session ended, the task changed
       // or a break started meanwhile, this answer is about something else.
       const latest = hub.state.session;
-      if (!latest || `${latest.id}|${latest.task}` !== sessionKey || latest.timer?.phase === 'break') return;
+      if (!latest || `${latest.id}|${latest.task}` !== sessionKey || latest.untitled || latest.pausedAt || latest.timer?.phase === 'break') return;
       last = { key, at: t, result };
       hub.setScreen({ app: front.app, title: front.title, ...result, at: t });
       hub.setWatcher('watching', `${front.app} · ${result.activity}`);
@@ -84,7 +95,7 @@ export function createWatcher({ hub, model, intervalSec = 20, dwellSec = 120, lo
     }
 
     const { verdict, activity } = last.result;
-    const extensionHandles = EXTENSION_BROWSERS.includes(front.app) && hub.state.devices.extension;
+    const extensionHandles = defaultMac.BROWSERS.includes(front.app) && hub.state.devices.extension;
     if (verdict === 'on' || extensionHandles) {
       offSince = null;
       return;

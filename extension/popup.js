@@ -56,7 +56,7 @@ function action(text, className, run) {
   return b;
 }
 
-function taskForm({ placeholder, button, type }) {
+function taskForm({ placeholder = '', button, type }) {
   const input = el('input', { id: 'task-input', placeholder, autocomplete: 'off', maxLength: 200, ariaLabel: 'What are you working on?' });
   const submit = el('button', { className: 'primary', textContent: button });
   const form = el('form', { className: 'row' }, [input, submit]);
@@ -82,7 +82,21 @@ function bar({ onMs, offMs, ambiguousMs }) {
 }
 
 const question = (text) => el('p', { className: 'question', textContent: text });
-const stop = (text, className) => action(text, className, () => send({ type: 'stop' }));
+// Ending it is the last thing they want from OnTask, so it gets out of the way.
+const stop = (text, className) => el('button', { type: 'button', className, textContent: text, onclick: () => {
+  send({ type: 'stop' });
+  window.close();
+} });
+const pauseButton = (s, className) => (s.pausedAt ? action('Resume', 'primary', () => send({ type: 'unpause' })) : action('Pause', className, () => send({ type: 'pause' })));
+
+// The small view stays until they expand it. Kept in localStorage because it's
+// there before the first paint.
+const isCompact = () => document.body.classList.contains('compact');
+function setCompact(on) {
+  document.body.classList.toggle('compact', on);
+  if (on) localStorage.setItem('compact', '1');
+  else localStorage.removeItem('compact');
+}
 
 function build(v) {
   const s = v.state;
@@ -111,25 +125,38 @@ function build(v) {
   if (s.mode === 'observing') {
     main.append(
       question('What are you working on?'),
-      taskForm({ placeholder: 'CS 246 notes', button: 'Start', type: 'set-task' }),
+      taskForm({ button: 'Start', type: 'set-task' }),
       el('p', { className: 'muted small note', id: 'countdown' }),
       el('div', { className: 'actions' }, [action('Guess now', 'secondary', () => send({ type: 'guess-now' })), stop('Turn off', 'secondary')]),
     );
   }
 
-  if (s.mode === 'confirming') {
+  // Whether it's a guess before a session or in one, the question is the same.
+  const guess = () => {
     const no = el('div', { className: 'note', hidden: true }, [taskForm({ placeholder: 'What is it then?', button: 'Start', type: 'set-task' })]);
-    main.append(
+    return [
       question(s.prompt?.resumed ? `Pick up “${s.guess}” again?` : `Working on “${s.guess}”?`),
       el('div', { className: 'row' }, [
-        action('Yes', 'primary grow', () => (s.prompt ? send({ type: 'answer', promptId: s.prompt.id, action: 'confirm-yes' }) : send({ type: 'set-task', task: s.guess }))),
+        action('Yes', 'primary grow', () => (s.prompt?.kind === 'confirm' ? send({ type: 'answer', promptId: s.prompt.id, action: 'confirm-yes' }) : send({ type: 'set-task', task: s.guess }))),
         el('button', { type: 'button', className: 'secondary grow', textContent: 'No', onclick: () => {
           no.hidden = false;
           no.querySelector('input').focus();
         } }),
       ]),
       no,
-    );
+    ];
+  };
+
+  if (s.mode === 'confirming') main.append(...guess(), el('div', { className: 'actions' }, [stop('Turn off', 'secondary')]));
+
+  document.body.classList.toggle('running', s.mode === 'active');
+  if (s.mode === 'active' && isCompact()) {
+    const onBreak = s.timer?.phase === 'break';
+    main.append(el('p', { className: 'glance num', id: 'glance' }));
+    if (!s.untitled || onBreak) main.append(el('p', { className: 'doing', textContent: s.untitled ? 'No task yet' : s.task, title: s.task }));
+    else main.append(el('div', { className: 'task' }, s.guess && !s.asking ? guess() : [taskForm({ placeholder: 'What are you working on?', button: 'Set', type: 'set-task' })]));
+    main.append(el('div', { className: 'actions' }, [onBreak ? action('Skip break', 'primary', () => send({ type: 'skip-break' })) : pauseButton(s, 'secondary'), stop('End', 'secondary')]));
+    return;
   }
 
   if (s.mode === 'active') {
@@ -140,7 +167,14 @@ function build(v) {
         el('div', {}, [el('div', { className: 'phase', id: 'phase' }), el('div', { className: 'time num', id: 'time' })]),
       ]),
     );
-    if (editingTask) {
+    if (s.untitled) {
+      const onBreak = t?.phase === 'break';
+      main.append(
+        el('div', { className: 'task' }, s.guess && !s.asking && !onBreak
+          ? guess()
+          : [question('What are you working on?'), taskForm({ button: 'Set', type: 'set-task' })]),
+      );
+    } else if (editingTask) {
       main.append(el('div', { className: 'task' }, [taskForm({ placeholder: s.task, button: 'Change', type: 'set-task' })]));
       $('#task-input').value = s.task;
       $('#task-input').select();
@@ -159,7 +193,8 @@ function build(v) {
       el('ul', { className: 'drifts num', id: 'drift-list' }),
       el('div', { className: 'actions' }, [
         ...(t?.phase === 'break' ? [action('Skip break', 'primary', () => send({ type: 'skip-break' }))] : []),
-        ...(t?.phase === 'focus' ? [action('Take a break', 'secondary', () => send({ type: 'take-break' }))] : []),
+        ...(t?.phase !== 'break' ? [pauseButton(s, 'secondary')] : []),
+        ...(t?.phase === 'focus' && !s.pausedAt ? [action('Take a break', 'secondary', () => send({ type: 'take-break' }))] : []),
         stop('End session', 'secondary'),
       ]),
     );
@@ -175,20 +210,28 @@ function update(v) {
 
   if (s.mode === 'observing') {
     const left = Math.max(0, s.observeUntil - v.now);
-    $('#countdown').textContent = s.inferringSince ? 'Working it out.' : `Or carry on, and it will guess in ${fmt(left)}.`;
+    $('#countdown').textContent = s.inferringSince ? 'Looking at your screen.' : s.guessFailed ? 'Nothing here to guess from. Type it, or open your work.' : `Or carry on, and it will guess in ${fmt(left)}.`;
   }
 
   if (s.mode === 'active') {
     const t = s.timer;
     const onBreak = t?.phase === 'break';
     const c = s.current;
-    status = onBreak ? 'On a break' : c ? VERDICT_TEXT[c.verdict] ?? 'Checking' : 'Paused';
-    tone = onBreak ? '' : c?.verdict ?? '';
+    status = onBreak ? 'On a break' : s.pausedAt ? 'Paused' : s.untitled ? 'No task yet' : c ? VERDICT_TEXT[c.verdict] ?? 'Checking' : 'Paused';
+    tone = onBreak || s.pausedAt ? '' : c?.verdict ?? '';
 
     const open = !t || t.endsAt === null; // Flowtime, or no timer: count up
     const length = open ? 0 : t.endsAt - t.phaseStartedAt;
-    const spent = v.now - (t?.phaseStartedAt ?? s.activeSince);
-    $('#time').textContent = clock(open ? spent : t.endsAt - v.now);
+    const at = s.pausedAt ?? v.now;
+    const spent = at - (t?.phaseStartedAt ?? s.activeSince + (s.pausedMs ?? 0));
+    const time = clock(open ? spent : t.endsAt - at);
+    if (isCompact()) {
+      const word = onBreak ? 'of break left' : s.pausedAt ? 'paused' : open ? 'so far' : 'left';
+      $('#glance').replaceChildren(el('b', { textContent: time }), el('span', { className: 'left', textContent: word }), el('span', { className: 'on', textContent: `${fmt(s.stats.onMs)} on` }), el('span', { className: 'off', textContent: `${fmt(s.stats.offMs)} off` }));
+      updateCompanion(v);
+      return;
+    }
+    $('#time').textContent = time;
     $('#phase').textContent = onBreak ? (t.isLong ? 'Long break' : 'Break') : t ? `Focus, block ${t.blocksDone + 1}` : 'Focus';
     // One ring per block up to the long break. A break empties its own ring.
     const rings = t?.longEvery || (open ? 1 : 3);
@@ -196,8 +239,10 @@ function update(v) {
     $('#dial').replaceChildren(target({ rings, done: Math.max(0, done), progress: open ? 1 : onBreak ? 1 - spent / length : spent / length, color: onBreak ? 'var(--off)' : 'var(--accent)' }));
 
     const now = $('#now');
-    now.className = `now${!onBreak && c?.verdict === 'off' ? ' off' : ''}`;
-    if (onBreak) now.textContent = 'Nothing is counted until it ends.';
+    now.className = `now${!onBreak && !s.pausedAt && c?.verdict === 'off' ? ' off' : ''}`;
+    if (s.pausedAt) now.textContent = 'The clock is stopped and nothing is judged.';
+    else if (s.untitled && !onBreak) now.textContent = 'Nothing is judged until OnTask knows.';
+    else if (onBreak) now.textContent = 'Nothing is counted until it ends.';
     else if (!c) now.textContent = s.idle ? 'You’ve been still, so the clock is paused.' : 'You’re outside Chrome, so the clock is paused.';
     else if (c.verdict === 'neutral') now.textContent = 'A browser page. Not counted either way.';
     else now.textContent = [c.domain, c.reason].filter(Boolean).join(': ');
@@ -237,9 +282,10 @@ function updateCompanion(v) {
   $('#companion-status').textContent = text;
   $('#companion-form').hidden = !!hub || sync.status === 'starting' || (sync.paired && !['not-installed', 'error'].includes(sync.status));
 
+  $('#offer-phone').hidden = !v.offerPhone;
   const phones = hub?.devices.phones ?? [];
   const live = phones.filter((p) => p.connected && p.active);
-  $('#phones-text').textContent = !hub ? 'Set up' : !phones.length ? 'Pair' : live.length === 1 ? `${live[0].name}, connected` : live.length ? `${live.length} connected` : 'Not connected';
+  $('#phones-text').textContent = !hub ? 'Set up' : !phones.length ? 'Pair' : live.length === 1 ? `${live[0].name}, ${live[0].following ? 'active' : 'connected'}` : live.length ? `${live.length} connected` : 'Not connected';
 }
 
 async function refresh(force = false) {
@@ -252,7 +298,7 @@ async function refresh(force = false) {
   if (!view?.state) return;
   initSettings(view);
   const s = view.state;
-  const key = [s.mode, s.task, s.guess, s.prompt?.kind === 'confirm' ? s.prompt.id : '', editingTask, s.timer?.phase].join('|');
+  const key = [s.mode, s.task, s.guess, s.prompt?.kind === 'confirm' ? s.prompt.id : '', editingTask, s.untitled, s.asking, s.timer?.phase, !!s.pausedAt, isCompact()].join('|');
   if (force || key !== renderedKey) {
     renderedKey = key;
     build(view);
@@ -304,15 +350,30 @@ function initSettings(v) {
 }
 
 $('#brand').prepend(logo());
+$('#reduce').onclick = () => {
+  if (!$('#settings').hidden) $('#settings-toggle').click();
+  setCompact(true);
+  refresh(true);
+};
+$('#expand').onclick = () => {
+  setCompact(false);
+  refresh(true);
+};
 $('#settings-toggle').onclick = () => {
   const open = $('#settings').hidden;
   $('#settings').hidden = !open;
   $('#home').hidden = open;
   $('#settings-toggle').setAttribute('aria-expanded', String(open));
 };
-$('#phones').onclick = async () => {
+const openPhones = async () => {
   await send({ type: 'open-devices' });
   window.close();
+};
+$('#phones').onclick = openPhones;
+$('#offer-pair').onclick = openPhones;
+$('#offer-never').onclick = async () => {
+  await send({ type: 'never-pair' });
+  refresh();
 };
 $('#reload').onclick = () => chrome.runtime.reload();
 $('#companion-form').onsubmit = async (e) => {
@@ -322,5 +383,6 @@ $('#companion-form').onsubmit = async (e) => {
   setTimeout(() => refresh(true), 400);
 };
 
+setCompact(!!localStorage.getItem('compact'));
 refresh(true);
 setInterval(refresh, 1000);

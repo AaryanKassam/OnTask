@@ -119,54 +119,19 @@ export function classifyPage({ task, contextTokens = [], domain, title }) {
   return { verdict: 'ambiguous', reason: 'Can’t tell from the title' };
 }
 
-// Guess the task from time-weighted titles, phrased with the user's own words:
-// the title segment that covers the most heavily weighted terms.
-export function inferTask(observations) {
-  const weights = new Map();
-  let total = 0;
-  // Distractions left open count for little, and never on their own: nobody
-  // means to be asked "Are you working on NBA highlights?".
-  if (observations.every((o) => isDistraction(o.domain))) return null;
-  const pages = observations.map((raw) => {
-    const o = isDistraction(raw.domain) ? { ...raw, ms: raw.ms * 0.25 } : raw;
-    const domainWords = new Set(tokenize(o.domain.replace(/[._-]/g, ' ')));
-    const words = new Set(tokenize(o.title).filter((t) => !domainWords.has(t)));
-    for (const w of words) weights.set(w, (weights.get(w) || 0) + o.ms);
-    total += o.ms;
-    return { ...o, words };
-  });
-  const workWords = new Set(pages.filter((o) => !isDistraction(o.domain)).flatMap((o) => [...o.words]));
-  const ranked = [...weights].filter(([w]) => workWords.has(w)).sort((a, b) => b[1] - a[1]);
-  if (!ranked.length || !total) return null;
-
-  const topWeight = ranked[0][1];
-  const core = ranked.filter(([, w]) => w >= topWeight * 0.35).slice(0, 4).map(([t]) => t);
-
+// Guess the task from the title of the page in front of them, in its own
+// words: the part of the title that says the most. Used when the companion
+// can't look at the screen.
+export function inferTask({ domain, title }) {
+  const site = new Set(tokenize(domain.replace(/[._-]/g, ' ')));
+  const contextTokens = [...new Set(tokenize(title))].filter((w) => !site.has(w)).slice(0, 8);
   let best = null;
-  for (const o of pages) {
-    for (const raw of o.title.split(/\s+[-–—|·•]\s+|\s*\|\s*/)) {
-      const seg = raw.trim();
-      const words = new Set(tokenize(seg));
-      const covered = core.filter((t) => words.has(t)).length;
-      if (!covered) continue;
-      if (!best || covered > best.covered || (covered === best.covered && o.ms > best.ms)) best = { seg, covered, ms: o.ms };
-    }
+  for (const raw of title.split(/\s+[-–—|·•]\s+|\s*\|\s*/)) {
+    const seg = raw.trim();
+    const said = new Set(tokenize(seg).filter((w) => !site.has(w))).size;
+    if (said && said > (best?.said ?? 0)) best = { seg, said };
   }
   if (!best) return null;
-
   const task = best.seg.length > 60 ? best.seg.slice(0, 60).replace(/\s+\S*$/, '') + '…' : best.seg;
-  // Vocabulary from pages that share the core terms, so later tabs about the
-  // same topic count as on-task even when they don't repeat the guess verbatim.
-  const related = new Map();
-  for (const o of pages) {
-    if (isDistraction(o.domain) || !core.some((t) => o.words.has(t))) continue;
-    for (const w of o.words) related.set(w, (related.get(w) || 0) + o.ms);
-  }
-  const contextTokens = [...related].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t);
-  const share = topWeight / total;
-  return {
-    task,
-    contextTokens,
-    confidence: share > 0.6 ? 'high' : share > 0.3 ? 'medium' : 'low',
-  };
+  return { task, contextTokens };
 }

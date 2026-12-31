@@ -14,7 +14,7 @@ Notices when you’ve drifted off the task you set and helps you back. Focus tim
 
 OnTask notices when you've drifted away from what you meant to be working on, and helps you back without nagging you for every glance.
 
-Tell OnTask what you're working on, or just start working: after 20 seconds it guesses from your open tabs and checks the guess with you.
+Tell OnTask what you're working on, or just start working: after 20 seconds it guesses from the page in front of you and checks the guess with you.
 A quick look at something unrelated does nothing. OnTask only speaks up once you've stayed off task for a couple of minutes, and you can always say "this counts" to stop it flagging a site.
 Built-in focus timers: Pomodoro, short sprints, 52/17, deep work, Flowtime or your own times. Reminders pause during breaks.
 Knows reading from zoning out: if you go still on a page full of text, it quietly asks whether you're reading instead of assuming you've left. On a textbook page with exercises, it asks whether you're working through the questions.
@@ -83,7 +83,7 @@ Taken from the packed extension on made-up pages. The times in the panel are exa
 | User activity | Yes (whether you're typing/scrolling) | No | Telling reading from being away | No |
 | Website content | Yes (visible text, only when you go still) | No | Estimating reading time | No |
 
-Notes: with the optional Mac companion installed, page text and screenshots are handled by that app on the same computer. If you pair a phone, the task name and timer are sent to your own phone over your own Wi-Fi. Nothing goes to any server.
+Notes: with the optional Mac companion installed, page text and screenshots are handled by that app on the same computer. If you pair a phone, the task name and timer are sent to your own phone over your own Wi-Fi. When that phone has the OnTask app closed, the companion app can send it a notification that a session started or ended, through Expo's push service, with no task name or browsing data. Nothing else goes to any server.
 
 ### Data Use Certification
 - [x] Data is NOT sold to third parties

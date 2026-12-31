@@ -125,7 +125,7 @@
     // A text field that submits on Enter, except while an input method (for
     // Chinese, Japanese, Korean) is using Enter to pick a word.
     function field(action, onType) {
-      const input = el('input', { placeholder: 'CS 246 notes', maxLength: 200, ariaLabel: 'What are you working on?' });
+      const input = el('input', { maxLength: 200, ariaLabel: 'What are you working on?' });
       const submit = () => (input.value.trim() ? answer(action, input.value.trim()) : input.focus());
       input.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && submit());
       if (onType) input.addEventListener('input', onType);
@@ -197,6 +197,15 @@
         onClose: 'study-later',
         actions: [button('Yes', 'primary', () => answer('study-yes')), button('No', 'secondary', () => answer('study-no'))],
       });
+    } else if (p.kind === 'pair') {
+      draw({
+        title: 'Pair your phone?',
+        body: 'It joins each session, locks its apps while you focus, and opens them on your breaks.',
+        onClose: 'pair-later',
+        closeLabel: 'Not now',
+        actions: [button('Pair a phone', 'primary', () => answer('pair-open')), button('Not now', 'secondary', () => answer('pair-later'))],
+        link: el('button', { type: 'button', className: 'link', textContent: 'Don’t ask again', onclick: () => answer('pair-never') }),
+      });
     } else if (p.kind === 'idle') {
       draw({
         title: 'Still with it?',
@@ -232,5 +241,14 @@
     }
   }
 
-  window.__onTaskOverlay = { show, hide };
+  // Out of sight while the companion takes its picture. It comes back by
+  // itself, and keeps the keyboard if they're in the text box.
+  function veil() {
+    const card = host;
+    if (!card) return;
+    card.style.setProperty('opacity', '0', 'important');
+    setTimeout(() => card.style.removeProperty('opacity'), 1500);
+  }
+
+  window.__onTaskOverlay = { show, hide, veil };
 })();

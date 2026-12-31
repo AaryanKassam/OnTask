@@ -38,11 +38,33 @@ form + *, .row + .row { margin-top: 10px; }
 .bar .unclear { background: var(--unclear); }
 .drifts { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
 .drifts li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+
+/* The small view: the time, the task, two buttons. */
+#expand { display: none; }
+.compact { width: 300px; padding: 12px 14px; }
+.compact header, .compact .rows, .compact #offer-phone, .compact .last { display: none; }
+.compact main { margin-bottom: 0; }
+.compact #expand { display: block; margin: 10px 0 0 auto; }
+.compact.running #home { position: relative; }
+.compact.running #expand { position: absolute; right: 0; bottom: 0; margin: 0; line-height: 32px; }
+.glance { display: flex; align-items: baseline; gap: 10px; font-size: 12px; white-space: nowrap; }
+.glance b { font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
+.glance .left { flex: 1; color: var(--muted); }
+.glance .on { color: var(--accent); font-weight: 600; }
+.glance .off { color: var(--off); font-weight: 600; }
+@media (prefers-color-scheme: dark) { .glance .on { color: #5fcf98; } }
+.doing { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compact.running .actions { margin-top: 12px; margin-right: 70px; }
+.compact.running .actions button { flex: none; min-height: 32px; }
+
 .actions { display: flex; gap: 8px; margin-top: 14px; }
-.actions button { flex: 1; }
+.actions button { flex: 1; padding: 0 10px; }
 
 .last { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .last strong { display: block; margin-bottom: 8px; font-weight: 600; overflow-wrap: anywhere; }
+
+#offer-phone:not([hidden]) { margin-bottom: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+#offer-phone .split { align-items: center; margin-top: 10px; }
 
 .rows { border-top: 1px solid var(--line); }
 .line { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 46px; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; font-weight: 400; text-align: left; }

@@ -4,7 +4,7 @@ Notices when you've drifted off task and helps you back, without nagging you for
 
 - **Chrome extension:** asks what you're working on, runs your focus timer, and speaks up only when you've *stayed* off task.
 - **Companion (Mac):** watches your screen with an AI model running on your own Mac, and links your phone or iPad.
-- **Phone app (iPhone, Android):** runs a focus session on its own, alongside Latent, or following your computer. On iPhone it locks the apps you choose during focus and opens them on your break.
+- **Phone app (iPhone, Android):** runs a focus session on its own, alongside Latent, or following your computer. On iPhone it locks every app during focus, except any you keep open, and opens them all on your break.
 
 No online services or AI APIs. The only model is the one running on your Mac.
 
@@ -21,7 +21,7 @@ https://github.com/user-attachments/assets/be4bcde3-9a71-41a7-8cbc-2895da7ba170
 1. Download this repo (**Code → Download ZIP**) or `git clone` it.
 2. In Finder, double-click **Set Up OnTask.command** in the OnTask folder. It downloads the screen model (3.3 GB), installs everything and lets Chrome start the companion. If macOS says it's from an unidentified developer, right-click it → **Open**.
 3. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the **`extension`** folder.
-4. Click the OnTask icon. The **Phones** page opens with a QR code. Scan it with your phone (iPhone Camera, or Expo Go on Android), name the phone and tap **Pair**.
+4. Click the OnTask icon, then **Pair a phone**. A QR code appears. Scan it with your phone (iPhone Camera, or Expo Go on Android), name the phone and tap **Pair**.
 
 From then on, opening Chrome starts everything, and your phone finds your Mac on its own. Full steps and troubleshooting: [docs/SETUP.md](docs/SETUP.md).
 
@@ -29,9 +29,9 @@ The extension also works on its own (step 3 only). It then judges tabs by their 
 
 ## Chrome extension
 
-1. **Asks what you're working on.** Answer in the card, or keep working and it guesses after 20 seconds, then checks with you.
+1. **Asks what you're working on.** Answer in the card, or keep working and it guesses from what's on screen after 20 seconds, then checks with you.
 2. **Ignores quick glances.** It only prompts once you've stayed off task for 2 minutes (4 if it's unsure), at most 6 times an hour. **Back to task** returns you to your work, reopening the page if you'd left it. **This counts** stops it flagging that site, or on YouTube and the like, that one page.
-3. **Runs the timer.** Pomodoro (25/5), sprint (15/3), 52/17, deep work (90/20), Flowtime (break when you stop) or your own times. Nothing counts on a break, and you can take one early or skip it.
+3. **Runs the timer.** Pomodoro (25/5), sprint (15/3), 52/17, deep work (90/20), Flowtime (break when you stop) or your own times. Nothing counts on a break, and you can take one early or skip it. **Pause** stops the clock until you resume, on the phone too.
 4. **Knows reading from zoning out.** After a minute without input on a page full of text it quietly asks *Reading?*, and on a textbook page with exercises, *Working through the questions?*. Otherwise, after 5 minutes, *Still with it?*, unless something is playing.
 5. **Counts work outside Chrome.** With the companion, time in apps like Word or Preview counts too.
 6. **Doesn't lose your session.** If Chrome quits or your Mac sleeps, the session is saved up to when you left, and it offers to pick it back up.
@@ -43,15 +43,15 @@ Chrome starts it in the background once it's set up. It:
 - **Watches your screen** with a vision model (`qwen3-vl:4b` through Ollama). Each time you switch tabs it looks at what's actually on screen, so a CS course outline counts toward your CS notes even when its title doesn't say so. Screenshots are judged on your Mac and deleted straight away.
 - **Reads text off the screen** with Apple's built-in text recognition, for PDFs and other pages the extension can't read itself.
 - **Covers apps outside Chrome,** like Discord or games, with a macOS notification after the same 2-minute wait. It takes no screenshots on your breaks.
-- **Makes the 20-second guess** at what you're working on, from your recent tabs and the screen.
+- **Makes the 20-second guess** at what you're working on, from the window in front of you, in Chrome or any other app. Other tabs are left out.
 - **Links your phone** over your Wi-Fi, and serves the phone app to Expo Go.
 
 ## Phone app
 
 - **Plan a session.** Say what it's for, pick a rhythm and a number of blocks. The target has a ring for each block, filled from the outside in as you go.
-- **Lock your apps** (iPhone). They lock when a block starts and all open on your break, even with OnTask closed. Ending early takes a press and hold.
+- **Lock your apps** (iPhone). Every app locks when a block starts, except any you keep open, and all open on your break, even with OnTask closed. If another app already locks everything, OnTask can leave that to it. Ending early takes a press and hold.
 - **Work with [Latent](https://trylatent.co).** Latent records you while OnTask handles the lock. Connected through iPhone's Shortcuts, both clocks stop when you leave Latent and start again when you're back.
-- **Follow your computer.** When Chrome starts a session, the app offers to follow it. A session started on a paired phone runs in Chrome too, except with Latent.
+- **One session on both.** When Chrome starts one, the phone asks you to confirm, with a notification if OnTask is closed. A session started on the phone runs in Chrome too, except with Latent. Ending it on either ends it on both.
 - **Park a thought** when something pops into your head, and deal with it on your break.
 
 Building it, testing the lock and submitting it: [docs/PHONE.md](docs/PHONE.md).
@@ -60,7 +60,7 @@ Building it, testing the lock and submitting it: [docs/PHONE.md](docs/PHONE.md).
 
 - The extension reads each tab's address and title, and the text on screen when you go still.
 - Screenshots, screen text and model judgments stay on your Mac. Screenshots are deleted as soon as they're judged.
-- Your phone and Mac talk directly over your own Wi-Fi. Nothing is sent to any online service.
+- Your phone and Mac talk directly over your own Wi-Fi. The one exception is notifications to a phone with OnTask closed, which go through Expo and Apple and say only that a session started or ended, never the task.
 
 Full policy: [docs/PRIVACY.md](docs/PRIVACY.md).
 

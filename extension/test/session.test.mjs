@@ -108,3 +108,39 @@ test('typing the task straight away skips the guess', async () => {
   assert.equal(t.state().task, 'CS 246 notes');
   assert.equal(t.alarms.observe, undefined);
 });
+
+test('pausing stops the clock, the judging and the prompts; carrying on leaves the same time', async () => {
+  await t.send({ type: 'stop' });
+  await t.send({ type: 'save-settings', settings: { timer: 'pomodoro' } });
+  await t.send({ type: 'start', task: 'Linear Algebra' });
+  await t.visit(1, 'https://www.reddit.com/', 'Reddit');
+  t.now += 30_000;
+  const left = t.state().timer.endsAt - t.now;
+  await t.send({ type: 'pause' });
+  const { stats } = t.state();
+  assert.equal(t.alarms.timer, undefined);
+  assert.equal(t.alarms.dwell, undefined);
+  assert.equal(t.badge, 'II');
+  t.now += 10 * MIN;
+  await t.visit(2, 'https://www.youtube.com/watch?v=z', 'Funny clips');
+  await t.fire('tick');
+  await t.idle('idle');
+  await t.idle('active');
+  assert.deepEqual(t.state().stats, stats, 'nothing counted');
+  assert.equal(t.state().prompt, null);
+  assert.equal(t.alarms.dwell, undefined);
+  await t.send({ type: 'unpause' });
+  assert.equal(t.state().timer.endsAt - t.now, left);
+  assert.equal(t.alarms.timer, t.state().timer.endsAt);
+  assert.equal(t.state().current.verdict, 'off', 'the page is judged from now');
+  assert.equal(t.state().driftStart, t.now);
+});
+
+test('left paused for an hour, the session ends when it was paused', async () => {
+  await t.send({ type: 'pause' });
+  const { pausedAt } = t.state();
+  t.now += 61 * MIN;
+  await t.fire('tick');
+  assert.equal(t.state().mode, 'off');
+  assert.equal(t.local.lastSummary.endedAt, pausedAt);
+});

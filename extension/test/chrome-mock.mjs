@@ -38,7 +38,7 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
       onAlarm: ev(),
     },
     tabs: {
-      query: async (q) => (q.active ? t.tabs.filter((x) => x.active) : t.tabs),
+      query: async (q) => t.tabs.filter((x) => (!q.active || x.active) && (!q.url || x.url === q.url)),
       get: async (id) => {
         const tab = t.tabs.find((x) => x.id === id);
         if (!tab) throw new Error('no tab');
