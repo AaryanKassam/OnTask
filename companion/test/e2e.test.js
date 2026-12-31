@@ -28,7 +28,7 @@ hub.onRequest('check-now', () => {
   hub.setWatcher('watching', seen.activity);
   setTimeout(() => hub.setScreen({ app: 'Google Chrome', title: tab.title, reason: '', ms: 1500, at: Date.now() + checks, ...seen }), 20);
 });
-hub.onRequest('infer', (_d, msg, reply) => reply({ type: 'infer-result', reqId: msg.reqId, task: 'CS 246 assignment 3' }));
+hub.onRequest('infer', (_d, msg, reply) => reply({ type: 'infer-result', reqId: msg.reqId, task: 'CS 246 assignment 3', looked: true }));
 
 const t = installChrome({ tabs: [{ id: 1, url: 'https://student.cs.uwaterloo.ca/~cs246/notes', title: 'CS 246 Course Notes' }] });
 await import('../../extension/background.js');
@@ -94,7 +94,8 @@ test('with no answer, the 20-second guess comes from the local model on the comp
   await t.settle(100);
   t.now += 30_000;
   await t.visit(1, 'https://student.cs.uwaterloo.ca/~cs246/a3', 'A3 handout');
-  await t.advanceTo('observe');
+  t.now += 5000;
+  await t.fire('observe');
   await t.settle(200);
   assert.equal(t.state().mode, 'confirming');
   assert.equal(t.state().guess, 'CS 246 assignment 3');
@@ -180,6 +181,127 @@ test('a phone session with a set number of blocks ends in Chrome too, and the ph
   await t.settle(150);
   assert.equal(t.state().mode, 'off');
   assert.equal(phoneState().session, null);
+});
+
+test('a phone session with no task: Chrome runs the timer, judges nothing, asks, then guesses', async () => {
+  const start = (id, task) => {
+    const timer = { kind: 'phone', phase: 'focus', phaseStartedAt: t.now, endsAt: t.now + 25 * 60_000, blocksDone: 0, isLong: false, focusMin: 25, breakMin: 5, longMin: 15, longEvery: 4 };
+    phone.send(JSON.stringify({ type: 'session-start', session: { id, task, timer } }));
+  };
+  hub.onRequest('infer', (_d, msg, reply) => reply({ type: 'infer-result', reqId: msg.reqId, task: 'Day trading course', looked: true }));
+  start('blank', 'Focus'); // what phones on older versions send
+  await t.settle(150);
+  assert.equal(t.state().mode, 'active');
+  assert.equal(t.state().untitled, true);
+  assert.equal(t.state().prompt.kind, 'ask');
+  const { endsAt } = t.state().timer;
+
+  await t.visit(20, 'https://www.youtube.com/watch?v=trade', 'Trading for beginners - YouTube');
+  hub.setScreen({ app: 'Google Chrome', title: 'Trading for beginners - YouTube', verdict: 'off', activity: 'Watching a trading tutorial', reason: '', at: t.now + 5000 });
+  await t.settle(100);
+  assert.equal(t.state().current.verdict, null, 'not off task: there is no task');
+  assert.equal(t.alarms.dwell, undefined);
+
+  t.now += 20_000;
+  await t.fire('observe');
+  await t.settle(150);
+  assert.equal(t.state().prompt.kind, 'confirm');
+  assert.equal(t.state().prompt.guess, 'Day trading course');
+  await t.answer('confirm-yes');
+  await t.settle(100);
+  const s = t.state();
+  assert.equal(s.task, 'Day trading course');
+  assert.equal(s.untitled, false);
+  assert.equal(s.timer.endsAt, endsAt, 'the timer never restarted');
+  assert.equal(phoneState().session.task, 'Day trading course', 'and the phone shows it');
+  assert.equal(phoneState().session.untitled, false);
+
+  start('blank-2', ''); // again, with a task already running in Chrome
+  await t.settle(150);
+  assert.equal(t.state().task, 'Day trading course', 'it’s the same work, so no need to ask');
+  assert.equal(phoneState().session.task, 'Day trading course');
+  await t.send({ type: 'stop' });
+  await t.settle(100);
+});
+
+test('a blank phone session over a break asks again afterwards, not during it', async () => {
+  const timer = { kind: 'phone', phase: 'focus', phaseStartedAt: t.now, endsAt: t.now + 10_000, blocksDone: 0, isLong: false, focusMin: 25, breakMin: 5, longMin: 15, longEvery: 4 };
+  phone.send(JSON.stringify({ type: 'session-start', session: { id: 'blank-3', task: '', timer } }));
+  await t.settle(150);
+  await t.advanceTo('timer');
+  assert.equal(t.state().prompt.kind, 'break');
+  await t.fire('observe');
+  assert.equal(t.state().prompt.kind, 'break');
+  await t.advanceTo('timer');
+  assert.equal(t.state().prompt.kind, 'ask');
+  await t.answer('ask-set', 'Physics');
+  assert.equal(t.state().task, 'Physics');
+  await t.send({ type: 'stop' });
+  await t.settle(100);
+});
+
+test('working in another app: it still guesses, from the screen, and tells them there', async () => {
+  const asked = [];
+  hub.onRequest('infer', (_d, msg, reply) => {
+    asked.push(msg);
+    reply({ type: 'infer-result', reqId: msg.reqId, task: 'weather station sensors', looked: true });
+  });
+  const notes = [];
+  hub.onRequest('notify', (_d, msg) => notes.push(msg));
+  hub.setWatcher('idle', '');
+  await t.send({ type: 'stop' });
+  await t.send({ type: 'start' });
+  await t.blur();
+  await t.settle(100);
+  await t.advanceTo('observe');
+  await t.settle(200);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].page, null, 'not the page left open in Chrome');
+  assert.equal(t.state().guess, 'weather station sensors');
+  assert.match(notes.at(-1).title, /weather station sensors/);
+  await t.blur(false);
+  assert.equal(t.lastCard().kind, 'confirm', 'the question is waiting in Chrome');
+});
+
+test('a screen with nothing to go on: no guess, and no falling back to the tab title', async () => {
+  let asked = 0;
+  hub.onRequest('infer', (_d, msg, reply) => {
+    asked++;
+    reply({ type: 'infer-result', reqId: msg.reqId, task: null, looked: true });
+  });
+  await t.send({ type: 'stop' });
+  await t.send({ type: 'start' });
+  await t.visit(30, 'https://mail.example.com/', 'Inbox and errands');
+  t.now += 20_000;
+  await t.fire('observe');
+  await t.settle(150);
+  assert.equal(t.state().mode, 'observing');
+  assert.equal(asked, 1);
+  assert.equal(t.alarms.observe, t.now + 20_000, 'looks again in 20 seconds, never much later');
+  await t.advanceTo('observe');
+  await t.settle(100);
+  assert.equal(asked, 1, 'but not at the same page twice in a row');
+  await t.visit(31, 'https://example.com/lab', 'Lab 4');
+  await t.advanceTo('observe');
+  await t.settle(150);
+  assert.equal(asked, 2, 'a new page is worth a look');
+  await t.send({ type: 'guess-now' });
+  assert.equal(asked, 3, 'and so is pressing Guess');
+  assert.equal(t.state().guessFailed, true, 'which says so when it finds nothing');
+});
+
+test('a pause in Chrome reaches the phone, and the phone can end it', async () => {
+  await t.send({ type: 'set-task', task: 'Lab 4' });
+  await t.settle(100);
+  await t.send({ type: 'pause' });
+  await t.settle(100);
+  assert.equal(phoneState().session.pausedAt, t.now);
+  t.now += 60_000;
+  phone.send(JSON.stringify({ type: 'control', action: 'resume' }));
+  await t.settle(150);
+  assert.equal(t.state().pausedAt, null);
+  assert.equal(phoneState().session.pausedAt, null);
+  assert.equal(phoneState().session.timer.endsAt, t.state().timer.endsAt);
 });
 
 test('cleanup', async () => {

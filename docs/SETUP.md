@@ -7,20 +7,20 @@ You do this once. After that, opening Chrome starts everything, and your phone a
 - A Mac with Apple silicon and 16 GB of memory or more.
 - [Node.js](https://nodejs.org) 22 or newer, and [Ollama](https://ollama.com).
 - Google Chrome (Brave, Edge and Arc work too).
-- **Expo Go** on your phone, from the App Store or Google Play.
+- **Expo Go** on your phone, from the App Store or Google Play. On iPhone, sign in to it with the same free Expo account as your Mac (`cd mobile && npx expo login`).
 
 ## One-time setup (no typing)
 
 1. In Finder, open the **OnTask** folder and double-click **Set Up OnTask.command**. (If macOS says it's from an unidentified developer, right-click it → **Open** → **Open**.) It checks for Node.js and Ollama, downloads the screen model (3.3 GB), installs everything, and lets Chrome start the companion. If something's missing it opens the download page and tells you to run it again.
 2. In Chrome, open `chrome://extensions`. If OnTask is already there, click its reload icon. If not, turn on **Developer mode**, click **Load unpacked** and pick the `OnTask/extension` folder.
-3. Click the OnTask icon. The companion starts, and the **Phones** page opens so you can pair your phone.
+3. Click the OnTask icon. The companion starts. Once you've said what you're working on, OnTask offers to pair your phone. **Don't ask again** stops that for good.
 4. The first time it looks at your screen, macOS asks to let **Google Chrome** record the screen and control **System Events**. Allow both, then quit and reopen Chrome. (Chrome starts the companion, so macOS asks on Chrome's behalf.)
 
 ## Pair your phone (once)
 
 1. On the **Phones** page (OnTask icon → **Phone**), click **Pair a phone**. A QR code appears.
 2. On iPhone, scan it with the **Camera** app. On Android, scan it from **Expo Go**. OnTask opens in Expo Go.
-3. Name your phone (for example "Aaryan's iPhone") and tap **Pair**.
+3. OnTask opens and pairs by itself. If iPhone asks to find devices on your local network, tap **Allow**. You can rename the phone on the **Phones** page.
 
 Your phone appears on that page and beside **Phone** in the OnTask panel. From then on it finds your Mac by its network name, which doesn't change when the Wi-Fi gives your Mac a new IP address.
 
@@ -28,7 +28,7 @@ Your phone appears on that page and beside **Phone** in the OnTask panel. From t
 
 1. Open Chrome. The companion, Ollama and the phone app server start on their own.
 2. Open OnTask on your phone: Expo Go → **Recently opened** → OnTask. If that entry stops working (it remembers your Mac's old IP address), open the **Phones** page, click **Pair a phone** and scan the code again. An already-paired phone just reopens the app without pairing twice.
-3. Start a session in Chrome. Your phone offers to **Follow** it.
+3. Start a session in Chrome. Your phone asks you to **Confirm**, then starts the same timer. Ending it on either one ends it on both. With the installed app you also get a notification when OnTask is closed; Expo Go can't receive those, so open OnTask to confirm.
 
 ## Managing phones
 

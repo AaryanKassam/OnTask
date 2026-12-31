@@ -56,6 +56,7 @@ test('going back from an unclear page counts it as a drift', async () => {
   await t.visit(5, 'https://news.example.com/', 'Morning headlines');
   assert.equal(t.state().current.verdict, 'ambiguous');
   await t.advanceTo('dwell');
+  assert.equal(t.lastCard().unsure, true, 'it asks, rather than says they’re off task');
   await t.answer('drift-back');
   assert.ok(t.state().stats.driftDomains['news.example.com'] > 0);
   await t.visit(5, 'https://news.example.com/', 'Morning headlines');

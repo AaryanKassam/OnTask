@@ -1,0 +1,17 @@
+{
+  "name": "ontask",
+  "private": true,
+  "description": "Checks for the OnTask Chrome extension. The extension itself has no dependencies and no build step.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-timeout=60000 'extension/test/*.test.mjs'",
+    "pack": "node scripts/pack-extension.mjs",
+    "speed": "node extension/test/browser/speed.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

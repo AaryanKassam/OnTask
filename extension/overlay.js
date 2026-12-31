@@ -21,7 +21,7 @@
     @keyframes enter { from { opacity: 0; transform: translateY(10px); } }
     @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
     .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-    h2 { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+    h2 { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
     p { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
     .close { all: unset; flex: none; cursor: pointer; width: 24px; height: 24px; margin: -1px -6px 0 0; display: grid; place-items: center; color: var(--muted); }
     .close:hover { color: var(--ink); }
@@ -32,7 +32,7 @@
     .primary:hover { background: var(--accent-hover); }
     .secondary { background: transparent; color: var(--ink); border-color: var(--line); }
     .secondary:hover { border-color: var(--ink); }
-    .link { all: unset; cursor: pointer; margin-top: 12px; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+    .link { all: unset; cursor: pointer; margin-top: 12px; font-size: 12px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
     .link:hover { color: var(--ink); }
     button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     input { box-sizing: border-box; width: 100%; min-height: 36px; margin: 12px 0 0; padding: 0 10px; font: inherit;
@@ -125,7 +125,7 @@
     // A text field that submits on Enter, except while an input method (for
     // Chinese, Japanese, Korean) is using Enter to pick a word.
     function field(action, onType) {
-      const input = el('input', { placeholder: 'CS 246 notes', maxLength: 200, ariaLabel: 'What are you working on?' });
+      const input = el('input', { maxLength: 200, ariaLabel: 'What are you working on?' });
       const submit = () => (input.value.trim() ? answer(action, input.value.trim()) : input.focus());
       input.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && submit());
       if (onType) input.addEventListener('input', onType);
@@ -197,6 +197,15 @@
         onClose: 'study-later',
         actions: [button('Yes', 'primary', () => answer('study-yes')), button('No', 'secondary', () => answer('study-no'))],
       });
+    } else if (p.kind === 'pair') {
+      draw({
+        title: 'Pair your phone?',
+        body: 'It joins each session, locks its apps while you focus, and opens them on your breaks.',
+        onClose: 'pair-later',
+        closeLabel: 'Not now',
+        actions: [button('Pair a phone', 'primary', () => answer('pair-open')), button('Not now', 'secondary', () => answer('pair-later'))],
+        link: el('button', { type: 'button', className: 'link', textContent: 'Don’t ask again', onclick: () => answer('pair-never') }),
+      });
     } else if (p.kind === 'idle') {
       draw({
         title: 'Still with it?',
@@ -206,8 +215,8 @@
       });
     } else {
       draw({
-        title: `Off task for ${since(p.driftStart)}`,
-        body: `You’re on ${p.domain}. You were working on “${p.task}”.`,
+        title: p.unsure ? 'Is this for your task?' : `Off task for ${since(p.driftStart)}`,
+        body: p.unsure ? `You’re on ${p.domain}, and working on “${p.task}”.` : `You’re on ${p.domain}. You were working on “${p.task}”.`,
         onClose: 'drift-snooze',
         closeLabel: 'Remind me in 5 minutes',
         actions: [
@@ -232,5 +241,14 @@
     }
   }
 
-  window.__onTaskOverlay = { show, hide };
+  // Out of sight while the companion takes its picture. It comes back by
+  // itself, and keeps the keyboard if they're in the text box.
+  function veil() {
+    const card = host;
+    if (!card) return;
+    card.style.setProperty('opacity', '0', 'important');
+    setTimeout(() => card.style.removeProperty('opacity'), 1500);
+  }
+
+  window.__onTaskOverlay = { show, hide, veil };
 })();

@@ -67,11 +67,11 @@ test('missing Screen Recording permission is reported, not thrown', async () => 
   assert.equal(hub.statuses.at(-1).status, 'no-permission');
 });
 
-test('a break is theirs: no screenshots, no “You’re off task”', async () => {
+for (const [name, rest] of [['a break', { timer: { phase: 'break' } }], ['a pause', { pausedAt: 1, timer: { phase: 'focus' } }]]) test(`${name} is theirs: no screenshots, no “You’re off task”`, async () => {
   let t = 0;
   const shots = [];
   const notes = [];
-  const hub = fakeHub({ id: 's1', task: 'CS 246 A3', timer: { phase: 'break' } });
+  const hub = fakeHub({ id: 's1', task: 'CS 246 A3', ...rest });
   const mac = { frontmost: async () => ({ app: 'Discord', title: '#general' }), screenshot: async () => shots.push(1), notify: async (...n) => notes.push(n) };
   const w = createWatcher({ hub, model: 'm', dwellSec: 120, mac, judge: async () => ({ verdict: 'off', activity: 'chatting', reason: '', ms: 1 }), now: () => t });
   await w.check();
@@ -79,7 +79,7 @@ test('a break is theirs: no screenshots, no “You’re off task”', async () =
   await w.check();
   assert.equal(shots.length, 0);
   assert.equal(notes.length, 0);
-  hub.state.session = { ...hub.state.session, timer: { phase: 'focus' } };
+  hub.state.session = { ...hub.state.session, pausedAt: null, timer: { phase: 'focus' } };
   await w.check();
   assert.equal(notes.length, 0, 'drift is measured from when focus resumes');
 });
@@ -92,5 +92,14 @@ test('a judgment that arrives after the task changed is dropped', async () => {
     return { verdict: 'off', activity: 'writing', reason: '', ms: 1 };
   };
   await createWatcher({ hub, model: 'm', mac, judge }).check();
+  assert.equal(hub.screens.length, 0);
+});
+
+test('no task yet: no screenshots, nothing judged', async () => {
+  const hub = fakeHub({ id: 's1', task: 'Focus', untitled: true });
+  let shots = 0;
+  const mac = { frontmost: async () => ({ app: 'Google Chrome', title: 'YouTube' }), screenshot: async () => shots++, notify: async () => {} };
+  await createWatcher({ hub, model: 'm', mac, judge: async () => ({ verdict: 'off' }) }).check();
+  assert.equal(shots, 0);
   assert.equal(hub.screens.length, 0);
 });

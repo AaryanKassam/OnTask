@@ -66,6 +66,15 @@ export async function loadConfig({ freshCode = false, path = CONFIG } = {}) {
         await save();
       }
     },
+    // Where to send this phone notifications. Kept out of phones(), which every device sees.
+    pushToken: (id) => config.devices.find((x) => x.id === id)?.pushToken ?? null,
+    async setPushToken(id, token) {
+      const d = config.devices.find((x) => x.id === id);
+      if (!d || (d.pushToken ?? null) === token) return;
+      if (token) d.pushToken = token;
+      else delete d.pushToken;
+      await save();
+    },
     async removePhone(id) {
       config.devices = config.devices.filter((d) => d.id !== id);
       await save();

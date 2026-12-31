@@ -72,6 +72,14 @@ test('the extension signs in with its key and relays the session to the phone', 
   await settle();
   assert.equal(hub.state.phone.checks, 1);
 
+  // Chrome can tell which phones are in the session.
+  phone.send({ type: 'following', id: 's1' });
+  await settle();
+  assert.equal(hub.state.devices.phones[0].following, true);
+  phone.send({ type: 'following', id: null });
+  await settle();
+  assert.equal(hub.state.devices.phones[0].following, false);
+
   // Switched off in Chrome: still paired and connected, but sees no session.
   const phoneId = hub.state.devices.phones[0].id;
   ext.send({ type: 'set-active', phoneId, active: false });

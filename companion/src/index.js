@@ -17,9 +17,10 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CONFIG_DIR, computerInfo, loadConfig } from './config.js';
 import { createHub } from './hub.js';
-import { notify, readScreenText, screenshot } from './mac.js';
+import { lookAtFront, notify, readScreenText } from './mac.js';
 import { startNative } from './native.js';
-import { APP_PORT, ensureOllama, startAppServer } from './services.js';
+import { sendPush } from './push.js';
+import { APP_PORT, ensureOllama, findAppPort, portInUse, startAppServer } from './services.js';
 import { DEFAULT_MODEL, inferTask } from './vision.js';
 import { createWatcher } from './watcher.js';
 
@@ -51,13 +52,16 @@ const port = Number(args.port);
 const config = await loadConfig({ freshCode: args['new-code'] });
 const computer = await computerInfo();
 
+const findApp = () => (args['no-app'] ? null : findAppPort(Number(args['app-port'])));
+let app = await findApp(); // { port, running }
+
 // Everything a phone needs to pair, in one link. Scanning it opens OnTask and
-// fills in the pairing screen: through Expo Go while the companion serves the
-// app, or the installed app with --no-app.
+// fills in the pairing screen: through Expo Go while the app is served from
+// this Mac, or else the installed app.
 function pairing() {
   const ip = computer.addresses[0] ?? null;
   const pairParams = new URLSearchParams({ h: computer.host, i: ip ?? '', p: String(port), c: config.code, n: computer.name });
-  const appUrl = ip && !args['no-app'] ? `exp://${ip}:${args['app-port']}` : null;
+  const appUrl = ip && app ? `exp://${ip}:${app.port}` : null;
   const pairUrl = appUrl ? `${appUrl}/--/pair?${pairParams}` : `ontask://pair?${pairParams}`;
   return { ip, appUrl, pairUrl };
 }
@@ -68,8 +72,14 @@ let native = null;
 let appServer = null;
 let hub = null;
 
+let closing = false;
 async function shutdown() {
+  if (closing) return;
+  closing = true;
   appServer?.stop();
+  // Chrome was quit, and the session went with it. Chrome gives this process
+  // about two seconds before stopping it.
+  if (args.native && hub) await Promise.race([hub.endSession('closed'), new Promise((r) => setTimeout(r, 1500))]);
   await hub?.close();
   process.exit(0);
 }
@@ -79,7 +89,7 @@ if (args.native) {
   log('started by Chrome');
 }
 
-hub = createHub({ port, auth: config, computer, log });
+hub = createHub({ port, auth: config, computer, log, push: sendPush });
 try {
   await hub.ready;
 } catch (err) {
@@ -97,13 +107,29 @@ try {
 
 native?.send(readyMessage);
 
+function serveApp() {
+  if (args['no-app']) return;
+  if (!app) log('phone app not served: run `npm install` in mobile/ once');
+  else if (app.running) log(`phone app already served on port ${app.port}`);
+  else appServer = startAppServer({ logFile: args.native ? LOG_FILE : null, log, port: app.port });
+}
+
 // A laptop that moves from home to campus gets a new address. Keep the QR code
 // and what phones are told up to date without restarting.
 setInterval(async () => {
   const { addresses } = await computerInfo();
-  if (addresses.join() === computer.addresses.join()) return;
-  computer.addresses = addresses;
-  log(`network changed: ${addresses.join(', ') || 'offline'}`);
+  const moved = addresses.join() !== computer.addresses.join();
+  if (moved) {
+    computer.addresses = addresses;
+    log(`network changed: ${addresses.join(', ') || 'offline'}`);
+  }
+  // The phone app's server was closed, for example in its terminal: replace it.
+  const stopped = app && !(await portInUse(app.port));
+  if (stopped) {
+    app = await findApp();
+    serveApp();
+  }
+  if (!moved && !stopped) return;
   native?.send({ ...readyMessage, ...pairing(), type: 'address' });
 }, 60_000).unref();
 
@@ -115,7 +141,7 @@ OnTask companion is running on ${computer.name}.
   Paired phones  ${config.phones().map((p) => p.name).join(', ') || 'none yet'}
 `);
 
-if (!args['no-app']) appServer = await startAppServer({ logFile: args.native ? LOG_FILE : null, log, port: Number(args['app-port']) });
+serveApp();
 
 const status = await ensureOllama(args.model, log);
 let watcher = null;
@@ -153,19 +179,28 @@ hub.onRequest('read-screen', async (_device, msg, reply) => {
   reply({ type: 'read-screen-result', reqId: msg.reqId, lines });
 });
 
-// The extension's 20-second guess at the task, made with the local model
-// from recent page titles plus, when allowed, what's on screen right now.
+// The extension's 20-second guess at the task, made with the local model from
+// the window in front. When looking isn't allowed, the title of the page the
+// extension says they're on is all there is. `looked` tells the extension that
+// "no idea" is the answer, rather than that nobody was there to ask.
 hub.onRequest('infer', async (_device, msg, reply) => {
-  const answer = (task) => reply({ type: 'infer-result', reqId: msg.reqId, task });
-  if (status !== 'ready') return answer(null);
-  const image = watcher ? await screenshot().catch(() => null) : null;
-  const pages = Array.isArray(msg.pages) ? msg.pages.slice(0, 50) : [];
-  const task = await inferTask({ model: args.model, pages, image }).catch((err) => {
+  const answer = (task, looked) => reply({ type: 'infer-result', reqId: msg.reqId, task, looked });
+  if (status !== 'ready') return answer(null, false);
+  const front = watcher
+    ? await lookAtFront({ pageHeight: Number(msg.pageHeight) || 0 }).catch((err) => {
+        log(`couldn't look at the screen: ${err.message}`);
+        return null;
+      })
+    : null;
+  const seen = front?.image ? front : { app: 'Web browser', title: String(msg.page?.title ?? '').slice(0, 200) };
+  try {
+    const task = await inferTask({ model: args.model, ...seen });
+    log(task ? `guessed task: “${task}”` : `no guess: nothing specific in ${seen.app}`);
+    answer(task, true);
+  } catch (err) {
     log(`guess failed: ${err.message}`);
-    return null;
-  });
-  if (task) log(`guessed task: “${task}”`);
-  answer(task);
+    answer(null, false);
+  }
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, shutdown);

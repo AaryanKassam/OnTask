@@ -72,7 +72,7 @@ function renderDevices(sync, now) {
   if (!phones.length) return;
   // Don't rebuild while a name is being edited.
   if (document.activeElement?.classList.contains('name')) return;
-  const key = JSON.stringify(phones.map((p) => [p.id, p.name, p.connected, p.active, Math.round((now - p.lastSeen) / 60_000)]));
+  const key = JSON.stringify(phones.map((p) => [p.id, p.name, p.connected, p.active, p.following, Math.round((now - p.lastSeen) / 60_000)]));
   if (key === listKey) return;
   listKey = key;
 
@@ -95,7 +95,7 @@ function renderDevices(sync, now) {
         if (confirm(`Unpair ${p.name}? To use it again you’d scan the code once more.`)) send({ type: 'forget-phone', phoneId: p.id });
       };
 
-      const status = !p.active ? 'Paired, not following sessions' : p.connected ? 'Connected' : `Last seen ${ago(now - p.lastSeen)}`;
+      const status = !p.active ? 'Paired, not following sessions' : p.following ? 'Active in this session' : p.connected ? 'Connected' : `Last seen ${ago(now - p.lastSeen)}`;
       return el('li', {}, [el('div', { className: 'info' }, [name, el('div', { className: 'muted small', textContent: status })]), el('label', { className: 'follow' }, ['Follow', toggle]), forget]);
     }),
   );

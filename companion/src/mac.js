@@ -10,6 +10,9 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
+// Browsers the extension runs in.
+export const BROWSERS = ['Google Chrome', 'Google Chrome Canary', 'Chromium', 'Brave Browser', 'Microsoft Edge', 'Arc'];
+
 const FRONT_SCRIPT = `
 tell application "System Events"
   set p to first application process whose frontmost is true
@@ -53,10 +56,19 @@ export async function screenshot(maxSize = 1280) {
   }
 }
 
-const OCR_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'native', 'ocr.js');
+const NATIVE = join(dirname(fileURLToPath(import.meta.url)), '..', 'native');
+const OCR_SCRIPT = join(NATIVE, 'ocr.js');
+const WINDOW_SCRIPT = join(NATIVE, 'front-window.js');
 
-// The text on screen right now, line by line, read with Apple's Vision
-// framework on this Mac. The screenshot is deleted straight away.
+// Text in an image, line by line, read with Apple's Vision framework on this Mac.
+async function readText(png) {
+  const { stdout } = await run('osascript', ['-l', 'JavaScript', OCR_SCRIPT, png], { timeout: 20000, maxBuffer: 8 * 1024 * 1024 });
+  const out = JSON.parse(stdout);
+  if (out.error) throw new Error(out.error);
+  return out.lines.map((l) => l.text);
+}
+
+// The text on screen right now. The screenshot is deleted straight away.
 export async function readScreenText() {
   const png = join(tmpdir(), `ontask-read-${process.pid}-${Date.now()}.png`);
   try {
@@ -65,12 +77,54 @@ export async function readScreenText() {
     } catch (err) {
       throw new PermissionError(`screencapture failed: ${err.stderr || err.message}`);
     }
-    const { stdout } = await run('osascript', ['-l', 'JavaScript', OCR_SCRIPT, png], { timeout: 20000, maxBuffer: 8 * 1024 * 1024 });
-    const out = JSON.parse(stdout);
-    if (out.error) throw new Error(out.error);
-    return out.lines.map((l) => l.text);
+    return await readText(png);
   } finally {
     await rm(png, { force: true });
+  }
+}
+
+const BROWSER_TOP_MAX = 200; // points: more than this isn't a toolbar
+
+// How much of the top of a browser window is tabs and toolbar, in points. In
+// full screen Chrome keeps those in a window of their own, so it's nothing.
+export function toolbarHeight(windowHeight, pageHeight) {
+  if (!pageHeight) return 0;
+  const top = Math.round(windowHeight - pageHeight);
+  return top > 0 && top <= BROWSER_TOP_MAX ? top : 0;
+}
+
+// The window in front and nothing else: its app, title, picture and text. Not
+// what's behind it, and not OnTask's own popup. `pageHeight` is the height of
+// the page when it's a browser, so the titles of other tabs are left out too.
+export async function lookAtFront({ pageHeight = 0, maxSize = 1280 } = {}) {
+  const { stdout } = await run('osascript', ['-l', 'JavaScript', WINDOW_SCRIPT], { timeout: 5000 });
+  const { app, window: win } = JSON.parse(stdout);
+  if (!win) return { app, title: '', image: null, lines: [] };
+  const base = join(tmpdir(), `ontask-front-${process.pid}-${Date.now()}`);
+  const png = `${base}.png`;
+  const jpg = `${base}.jpg`;
+  try {
+    try {
+      await run('screencapture', ['-x', '-o', '-t', 'png', '-l', String(win.id), png], { timeout: 10000 });
+    } catch (err) {
+      throw new PermissionError(`screencapture failed: ${err.stderr || err.message}`);
+    }
+    const top = BROWSERS.includes(app) ? toolbarHeight(win.height, pageHeight) : 0;
+    if (top) {
+      const { stdout: size } = await run('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', png]);
+      const [width, height] = [/pixelWidth: (\d+)/, /pixelHeight: (\d+)/].map((re) => Number(re.exec(size)?.[1]));
+      const cut = Math.round((top / win.height) * height);
+      // sips leaves the picture whole if either offset is 0, hence the 1.
+      await run('sips', ['-c', String(height - cut), String(width - 1), '--cropOffset', String(cut), '1', png], { timeout: 10000 });
+    }
+    const [lines] = await Promise.all([
+      readText(png).catch(() => []), // the picture alone will do
+      run('sips', ['-Z', String(maxSize), '-s', 'format', 'jpeg', '-s', 'formatOptions', '70', png, '--out', jpg], { timeout: 10000 }),
+    ]);
+    return { app, title: win.title, image: (await readFile(jpg)).toString('base64'), lines };
+  } finally {
+    await rm(png, { force: true });
+    await rm(jpg, { force: true });
   }
 }
 
