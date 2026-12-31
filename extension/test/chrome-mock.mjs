@@ -66,7 +66,11 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
       update: async () => {},
       remove: async () => {},
       getLastFocused: async () => ({ left: 0, top: 0, width: 1200, focused: true }),
-      create: async (o) => (t.windows.push(o), { id: 99 }),
+      create: async (o) => {
+        if (t.offScreen && o.left != null) throw new Error('Invalid value for bounds.');
+        t.windows.push(o);
+        return { id: 99 };
+      },
       onFocusChanged: ev(),
       onRemoved: ev(),
     },
@@ -74,6 +78,7 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
       executeScript: async (o) => {
         const tab = t.tabs.find((x) => x.id === o.target.tabId);
         if (tab?.url?.startsWith('chrome') || tab?.unreadable) throw new Error('Cannot access this page');
+        if (tab?.stuck) return new Promise(() => {}); // a page that never answers
         if (o.func?.name === 'readVisiblePage') return [{ result: tab?.page ?? { lines: [], totalWords: 0 } }];
         if (o.args) t.injected.push({ tabId: o.target.tabId, view: o.args[0] });
         else if (o.func) t.hidden++;
@@ -90,6 +95,7 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
         if (m.target === 'offscreen') t.chimes++;
       },
     },
+    permissions: { onAdded: ev() },
     offscreen: { createDocument: async () => (offscreen = true) },
   };
 

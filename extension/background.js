@@ -8,9 +8,11 @@
 // All state lives in chrome.storage.session because the service worker can be
 // torn down between any two events.
 
+import { PHONE } from './edition.js';
 import { classifyPage, inferTask, domainOf, cleanTitle, isDistraction, isNeutralUrl, titleShape, tokenize } from './classifier.js';
 import { initSync, connect as connectSync, getSync, pair, request as syncRequest, send as syncSend } from './sync.js';
 import { analyzeText, readVisiblePage, studyAllowanceMs, studyPrompt } from './reading.js';
+import { guessTask, judgePage, modelState, warmUp } from './model.js';
 
 const DEFAULTS = { dwellSeconds: 120, timer: 'pomodoro', customFocusMin: 30, customBreakMin: 5, idleMinutes: 5, sound: true };
 const ASK_SECONDS = 20; // how long to wait for "what are you working on?" before guessing
@@ -35,6 +37,8 @@ const ELSEWHERE_RETRY_MS = 2 * 60_000; // the same, for other apps
 const ASK_LIMIT = 3; // pages an unanswered question follows you to before it gives up
 const EXPIRE_MS = 15_000; // "Reading?" and "Still with it?" go away this long after you move
 const AWAY_LIMIT_MS = 60 * 60_000; // gone this long: the session ended when you left
+const GLANCE_MS = 1000; // pages left sooner than this aren't worth reading
+const MODEL_CHECK_MS = 60_000; // how often to ask Chrome whether its model is there
 const RESUME_WITHIN_MS = 30 * 60_000; // offer to pick a session back up after a restart
 const MAX_CACHE = 300;
 const HISTORY_LIMIT = 30;
@@ -97,12 +101,12 @@ async function saveState(s) {
 function updateBadge(s) {
   const drifting = s.mode === 'active' && !resting(s) && s.current?.verdict === 'off';
   let text = s.mode === 'observing' || s.mode === 'confirming' ? '?' : drifting ? 'off' : '';
-  let color = text === 'off' ? '#c2410c' : '#6b7280';
+  let color = text === 'off' ? '#b4410c' : '#58625c';
   if (s.mode === 'active' && s.pausedAt) text = 'II';
   else if (!text && s.mode === 'active' && s.timer) {
     const mins = s.timer.endsAt === null ? Math.floor((Date.now() - s.timer.phaseStartedAt) / 60_000) : Math.ceil((s.timer.endsAt - Date.now()) / 60_000);
     text = `${Math.max(0, mins)}m`;
-    color = inBreak(s) ? '#b45309' : '#1f5c42';
+    color = inBreak(s) ? '#b4410c' : '#1f5c42';
   }
   chrome.action.setBadgeText({ text });
   chrome.action.setBadgeBackgroundColor({ color });
@@ -126,7 +130,11 @@ async function playChime(always = false) {
   }
 }
 
-// Events arrive concurrently; every read-modify-write of state goes through here.
+// Events arrive concurrently; every read-modify-write of state goes through
+// here, one at a time. A click waits for whatever is ahead of it, so nothing
+// slow belongs inside: reading a page, asking a model, waiting on the
+// companion and drawing on a page all happen outside, and come back in with
+// what they found.
 let queue = Promise.resolve();
 function locked(fn) {
   const run = queue.then(() => fn());
@@ -259,6 +267,7 @@ async function startSession(task, remote = null) {
   s.blurred = front?.focused === false;
   s.lastTick = now;
   await chrome.alarms.create('tick', { periodInMinutes: 1 });
+  warmUp({ guessing: !task });
   if (task || remote) {
     await activate(s, task, remote ? 'remote' : 'declared', [], remote);
   } else {
@@ -421,9 +430,9 @@ async function onTimer() {
     const endedAt = s.timer.endsAt;
     await stopSession({ endedAt, done: true });
     // The session is gone, so this card has nothing to answer to; it only closes.
-    if (current?.tabId && !current.neutral) await injectOverlay(current.tabId, { id: 'done', kind: 'done', task });
+    if (current?.tabId && !current.neutral) injectOverlay(current.tabId, { id: 'done', kind: 'done', task });
     else syncSend({ type: 'notify', title: 'Session done', body: task });
-    await playChime();
+    playChime();
     return;
   }
   // The computer slept through the end of the block and the whole break with
@@ -441,7 +450,7 @@ async function onTimer() {
     }
   }
   await saveState(s);
-  await playChime();
+  playChime();
 }
 
 // A break before the timer says so. In Flowtime this is the only way to get one.
@@ -551,7 +560,11 @@ async function onTick() {
   }
   accrue(s, now);
   s.lastTick = now;
+  // Chrome stopped this worker while it was reading a page. Read it again.
+  const lost = s.current?.checking && now - s.current.enteredAt >= 60_000;
+  if (lost) s.current = null;
   await saveState(s);
+  if (lost) await evaluate();
   if (s.mode === 'active') await chrome.storage.local.set({ checkpoint: { at: now, state: { ...s, prompt: null, current: null, cache: {} } } });
 }
 
@@ -625,6 +638,10 @@ async function evaluate() {
         // page off task while it's looking; it's "checking" until it answers.
         syncSend({ type: 'check-now' });
         await applyVerdict(s, guess.verdict === 'on' ? guess : { verdict: 'ambiguous', reason: 'Checking the screen' });
+      } else if (guess.verdict !== 'on' && (await modelReady())) {
+        await applyVerdict(s, { verdict: 'ambiguous', reason: 'Checking the page' });
+        s.current.checking = true;
+        judgeFromPage(page, s.task, guess);
       } else {
         remember(s, page, guess);
         await applyVerdict(s, guess);
@@ -633,6 +650,47 @@ async function evaluate() {
   }
   // Neutral and still-loading pages leave any running drift clock alone.
   await saveState(s);
+}
+
+let model = { ready: false, checkedAt: -Infinity };
+async function modelReady() {
+  if (Date.now() - model.checkedAt > MODEL_CHECK_MS) model = { ready: (await modelState()) === 'available', checkedAt: Date.now() };
+  return model.ready;
+}
+
+// The title didn't settle it, so Chrome's model reads the page. It takes a
+// second or two: only the page they're still on is read, and the answer is
+// dropped if the task has changed by the time it comes.
+let reading = 0;
+async function judgeFromPage(page, task, fromTitle) {
+  const turn = ++reading;
+  await new Promise((r) => setTimeout(r, GLANCE_MS));
+  if (turn !== reading) return;
+  const { domain, title } = page;
+  const answer = await judgePage(task, { domain, title, text: await pageText(page.tabId), distraction: isDistraction(domain) });
+  await locked(async () => {
+    const s = await loadState();
+    if (s.mode !== 'active' || s.untitled || s.task !== task || s.screenWatching) return;
+    const result = answer ?? fromTitle;
+    remember(s, page, result);
+    if (s.current?.checking && samePage(page, s.current)) {
+      s.current.checking = false;
+      if (!studyActive(s)) {
+        accrue(s, Date.now());
+        await applyVerdict(s, result);
+      }
+    }
+    await saveState(s);
+  });
+}
+
+async function pageText(tabId) {
+  try {
+    const [frame] = await chrome.scripting.executeScript({ target: { tabId }, func: readVisiblePage, injectImmediately: true });
+    return frame.result.lines.join('\n');
+  } catch {
+    return ''; // a PDF, or a page Chrome doesn't let extensions read
+  }
 }
 
 // With no phone paired, only half the distraction is covered. Asked once a
@@ -644,6 +702,7 @@ async function offerPairing(s) {
 }
 
 async function wantsPhone() {
+  if (!PHONE) return false;
   const { status, hub } = await getSync();
   // While the companion is starting there's no telling what's paired.
   const none = status === 'not-installed' || (status === 'connected' && !!hub && !(hub.devices.phones ?? []).length);
@@ -719,7 +778,7 @@ async function onDwell() {
   await showPrompt(s);
   await scheduleDwell(s);
   await saveState(s);
-  await playChime();
+  playChime();
 }
 
 // --- inference --------------------------------------------------------------
@@ -770,22 +829,24 @@ async function runInference(force) {
     }
     s.inferringSince = now;
     s.guessFailed = false;
-    // OnTask's own card would be in the picture too.
-    if (page && s.prompt?.tabIds.includes(page.tabId)) {
-      await chrome.scripting.executeScript({ target: { tabId: page.tabId }, func: () => window.__onTaskOverlay?.veil() }).catch(() => {});
-    }
     await saveState(s);
-    return { key, page };
+    return { key, page, covered: !!page && !!s.prompt?.tabIds.includes(page.tabId) };
   });
   if (!job) return;
 
-  // The local model on the companion reads the screen. Without it, there's
-  // only the title of the page they're on.
-  const { key, page } = job;
-  const pageHeight = page ? (await chrome.tabs.get(page.tabId).catch(() => null))?.height : 0;
-  const reply = await syncRequest({ type: 'infer', page: page && { title: page.title, domain: page.domain }, pageHeight }, 40_000);
+  // The companion looks at the screen. Without it Chrome's own model reads the
+  // page, and without that there's only the title.
+  const { key, page, covered } = job;
+  let reply = null;
+  if (await canSeeScreen()) {
+    // OnTask's own card would be in the picture too.
+    if (covered) await onCard(page.tabId, () => run(page.tabId, () => window.__onTaskOverlay?.veil()));
+    const pageHeight = page ? (await chrome.tabs.get(page.tabId).catch(() => null))?.height : 0;
+    reply = await syncRequest({ type: 'infer', page: page && { title: page.title, domain: page.domain }, pageHeight }, 40_000);
+  }
   const local = page && inferTask(page);
-  const task = reply?.looked ? reply.task : local?.task || null;
+  const read = page && !reply?.looked ? await guessTask({ domain: page.domain, title: page.title, text: await pageText(page.tabId) }) : null;
+  const task = reply?.looked ? reply.task : read ? read.task : local?.task || null;
 
   await locked(async () => {
     const s = await loadState();
@@ -805,7 +866,7 @@ async function runInference(force) {
     s.prompt = newPrompt('confirm', { guess: task });
     await showPrompt(s);
     await saveState(s);
-    await playChime();
+    playChime();
   });
 }
 
@@ -819,15 +880,25 @@ function promptView({ tabIds, shownUrls, windowId, pageKey, ...view }) {
   return view;
 }
 
-async function injectOverlay(tabId, view) {
-  try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['overlay.js'] });
-    await chrome.scripting.executeScript({ target: { tabId }, func: (v) => window.__onTaskOverlay.show(v), args: [view] });
-    return true;
-  } catch {
-    return false; // pages extensions can't touch: new tab, chrome://, the Web Store, PDFs
-  }
+// Without injectImmediately, Chrome waits for the page to finish loading.
+const run = (tabId, func, ...args) => chrome.scripting.executeScript({ target: { tabId }, func, ...(args.length && { args }), injectImmediately: true });
+
+// What happens to a tab's card happens in order, so one hidden while it was
+// still being drawn doesn't stay on the page.
+const cards = new Map();
+function onCard(tabId, job) {
+  const done = (cards.get(tabId) ?? Promise.resolve()).then(job).then(() => true, () => false);
+  cards.set(tabId, done);
+  done.then(() => cards.get(tabId) === done && cards.delete(tabId));
+  return done;
 }
+
+// False on pages extensions can't touch: new tab, chrome://, the Web Store, PDFs.
+const injectOverlay = (tabId, view) =>
+  onCard(tabId, async () => {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['overlay.js'], injectImmediately: true });
+    await run(tabId, (v) => window.__onTaskOverlay.show(v), view);
+  });
 
 async function showPrompt(s) {
   const p = s.prompt;
@@ -841,11 +912,23 @@ async function showPrompt(s) {
     if (p.kind === 'idle') syncSend({ type: 'notify', title: 'Still with it?', body: `No typing or scrolling for ${p.idleMinutes} minutes.` });
     return;
   }
-  if (!c.neutral && (await injectOverlay(c.tabId, promptView(p)))) {
-    if (!p.tabIds.includes(c.tabId)) p.tabIds.push(c.tabId);
-    p.shownUrls.push(placeKey(c));
-    return;
-  }
+  if (c.neutral) return showInWindow(s);
+  const place = placeKey(c);
+  if (!p.tabIds.includes(c.tabId)) p.tabIds.push(c.tabId);
+  p.shownUrls.push(place);
+  injectOverlay(c.tabId, promptView(p)).then((shown) => shown || locked(async () => {
+    const now = await loadState();
+    if (now.prompt?.id !== p.id) return;
+    now.prompt.tabIds = now.prompt.tabIds.filter((id) => id !== c.tabId);
+    now.prompt.shownUrls = now.prompt.shownUrls.filter((x) => x !== place);
+    if (now.current) await showInWindow(now);
+    await saveState(now);
+  }));
+}
+
+// For pages a card can't be drawn on.
+async function showInWindow(s) {
+  const p = s.prompt;
   if (p.kind === 'pair') return; // not worth a window of its own: the next page will do
   // Reading and questions prompts shouldn't pull anyone out of what they're reading.
   const quiet = p.kind === 'reading' || p.kind === 'questions';
@@ -861,9 +944,13 @@ async function showPrompt(s) {
   const width = 380;
   const height = 250;
   const placement = anchor?.left != null ? { left: Math.max(0, anchor.left + anchor.width - width - 24), top: anchor.top + 72 } : {};
-  const win = await chrome.windows.create({ url: chrome.runtime.getURL('prompt.html'), type: 'popup', width, height, focused: !quiet, ...placement });
+  const open = (where) => chrome.windows.create({ url: chrome.runtime.getURL('prompt.html'), type: 'popup', width, height, focused: !quiet, ...where });
+  // Chrome refuses a spot that's mostly off the screen. A card that can't be
+  // shown must not undo what it was about, like the break that just began.
+  const win = await open(placement).catch(() => open({})).catch(() => null);
+  if (!win) return;
   p.windowId = win.id;
-  p.shownUrls.push(placeKey(c));
+  p.shownUrls.push(placeKey(s.current));
 }
 
 async function hidePrompt(s) {
@@ -871,7 +958,7 @@ async function hidePrompt(s) {
   if (!p) return;
   s.prompt = null;
   for (const tabId of p.tabIds) {
-    chrome.scripting.executeScript({ target: { tabId }, func: () => window.__onTaskOverlay?.hide() }).catch(() => {});
+    onCard(tabId, () => run(tabId, () => window.__onTaskOverlay?.hide()));
   }
   if (p.windowId) chrome.windows.remove(p.windowId).catch(() => {});
 }
@@ -1027,22 +1114,25 @@ async function setTask(task) {
 
 // What the toolbar popup shows: state with the current segment's time counted in.
 async function view() {
-  const state = structuredClone(await loadState());
-  const settings = await getSettings();
+  const [state, settings, sync, { lastSummary = null }, { history = [] }] = await Promise.all([
+    loadState(),
+    getSettings(),
+    getSync(),
+    chrome.storage.local.get('lastSummary'),
+    chrome.storage.local.get('history'),
+  ]);
   if (state.mode !== 'off') {
     accrue(state, Date.now());
     state.topDrift = topDomains(state.stats.driftDomains);
     delete state.cache;
   }
-  const { lastSummary = null } = await chrome.storage.local.get('lastSummary');
-  const { history = [] } = await chrome.storage.local.get('history');
   const midnight = new Date(Date.now()).setHours(0, 0, 0, 0);
   return {
     version: chrome.runtime.getManifest().version, // lets pages spot a stale service worker
     state,
     lastSummary,
     todayMs: history.filter((h) => h.endedAt >= midnight).reduce((sum, h) => sum + h.onMs, 0),
-    sync: await getSync(),
+    sync,
     offerPhone: state.mode !== 'off' && (await wantsPhone()),
     now: Date.now(),
     settings: {
@@ -1221,6 +1311,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         await saveState(s);
       }),
     'pair-companion': () => pair(msg.code, msg.port),
+  };
+  const phoneHandlers = {
     'forget-phone': () => syncSend({ type: 'forget', phoneId: msg.phoneId }),
     'set-phone-active': () => syncSend({ type: 'set-active', phoneId: msg.phoneId, active: !!msg.active }),
     'rename-phone': () => syncSend({ type: 'rename', phoneId: msg.phoneId, name: msg.name }),
@@ -1234,7 +1326,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         await saveState(s);
       }),
   };
-  const handler = handlers[msg?.type];
+  const handler = handlers[msg?.type] ?? (PHONE ? phoneHandlers[msg?.type] : null);
   if (!handler) return false;
   (async () => {
     try {
@@ -1265,6 +1357,9 @@ chrome.windows.onFocusChanged.addListener((windowId) =>
     await evaluate();
   }),
 );
+
+// The store version asks for the companion's permission only when it's wanted.
+chrome.permissions.onAdded.addListener(() => connectSync());
 
 // Closing the fallback prompt window without answering: show it again on the next page.
 chrome.windows.onRemoved.addListener((windowId) =>
@@ -1304,40 +1399,49 @@ async function readCurrentPage(c) {
   return reply?.lines?.length ? { ...analyzeText(reply.lines), totalWords: null } : page;
 }
 
-// A minute without input. On a page full of text that probably means
-// reading, so ask quietly instead of assuming they've gone; on a textbook
-// page with exercises, ask whether they're doing the questions. Otherwise,
-// check in once the idle limit is reached.
+// A minute without input. Check in once the idle limit is reached, unless the
+// page they're on turns out to be something to read: that page is returned, for
+// askAboutReading to look at.
 async function onStill(s, settings, now) {
   s.stillSince = now - STILL_SECONDS * 1000;
   const c = s.current;
-  if (!settings.idleMinutes) return; // asked never to be checked on
-  let waitMs = idleLimitMs(settings);
-  // Reading can be noticed before the task is known, but not over that question.
-  const unanswered = ['ask', 'confirm'].includes(s.prompt?.kind);
-  if (s.mode === 'active' && c && !c.neutral && !c.external && !resting(s) && !unanswered && !(await isAudible(c))) {
-    if (studyActive(s, now)) {
-      await setAlarm('idle-check', s.study.until);
-      return;
-    }
-    const key = placeKey(c);
-    const analysis = s.studyDeclined?.[key] ? null : await readCurrentPage(c);
-    const kind = studyPrompt(analysis);
-    if (kind) {
-      s.study = { key, kind, analysis, until: null };
-      if (s.prompt) await hidePrompt(s);
-      s.prompt = newPrompt(kind, {
-        words: analysis.words,
-        totalWords: analysis.totalWords,
-        minutes: Math.max(1, Math.round(analysis.readMs / 60_000)),
-      });
-      await showPrompt(s); // no chime: this one shouldn't pull them out of the page
-      s.stats.studyAsks = (s.stats.studyAsks || 0) + 1;
-      // Give them the benefit of the doubt while the question is up.
-      waitMs = Math.max(waitMs, studyAllowanceMs(kind, analysis, now, s.timer?.phase === 'focus' ? s.timer.endsAt : null));
-    }
-  }
-  await setAlarm('idle-check', s.stillSince + waitMs);
+  if (!settings.idleMinutes) return null; // asked never to be checked on
+  const studying = studyActive(s, now);
+  await setAlarm('idle-check', studying ? s.study.until : s.stillSince + idleLimitMs(settings));
+  return studying || !canAskAboutReading(s, c) || s.studyDeclined?.[placeKey(c)] ? null : c;
+}
+
+// Reading can be noticed before the task is known, but not over that question.
+const canAskAboutReading = (s, c) => s.mode === 'active' && !!c && !c.neutral && !c.external && !resting(s) && !['ask', 'confirm'].includes(s.prompt?.kind);
+
+// On a page full of text, being still probably means reading, so ask quietly
+// instead of assuming they've gone; on a textbook page with exercises, ask
+// whether they're doing the questions.
+async function askAboutReading(page) {
+  if (await isAudible(page)) return;
+  const analysis = await readCurrentPage(page);
+  const kind = studyPrompt(analysis);
+  if (!kind) return;
+  await locked(async () => {
+    const s = await loadState();
+    const c = s.current;
+    // They may have moved, or moved on, while the page was being read.
+    if (!s.stillSince || s.idle || !canAskAboutReading(s, c) || placeKey(c) !== placeKey(page)) return;
+    const now = Date.now();
+    s.study = { key: placeKey(c), kind, analysis, until: null };
+    if (s.prompt) await hidePrompt(s);
+    s.prompt = newPrompt(kind, {
+      words: analysis.words,
+      totalWords: analysis.totalWords,
+      minutes: Math.max(1, Math.round(analysis.readMs / 60_000)),
+    });
+    await showPrompt(s); // no chime: this one shouldn't pull them out of the page
+    s.stats.studyAsks = (s.stats.studyAsks || 0) + 1;
+    // Give them the benefit of the doubt while the question is up.
+    const waitMs = Math.max(idleLimitMs(await getSettings()), studyAllowanceMs(kind, analysis, now, s.timer?.phase === 'focus' ? s.timer.endsAt : null));
+    await setAlarm('idle-check', s.stillSince + waitMs);
+    await saveState(s);
+  });
 }
 
 // Still idle at the limit (and not reading or doing questions): stop the
@@ -1375,18 +1479,19 @@ async function onIdleCheck() {
   s.study = null;
   await saveState(s);
   await evaluate();
-  if (chime) await playChime();
+  if (chime) playChime();
 }
 
 // A locked screen is someone who walked away on purpose.
-chrome.idle.onStateChanged.addListener((idleState) =>
-  locked(async () => {
+chrome.idle.onStateChanged.addListener(async (idleState) => {
+  const page = await locked(async () => {
     const s = await loadState();
     if (s.mode === 'off') {
       if (idleState === 'active' && s.resume) await offerResume(s.resumeTask);
-      return;
+      return null;
     }
     const now = Date.now();
+    let toRead = null;
     if (idleState === 'active') {
       Object.assign(s, { stillSince: null, idle: false, awaySince: null });
       await clearAlarm('idle-check');
@@ -1403,11 +1508,13 @@ chrome.idle.onStateChanged.addListener((idleState) =>
     } else if (idleState === 'locked') {
       Object.assign(s, { stillSince: null, idle: true, awaySince: s.awaySince ?? now, study: null });
       await clearAlarm('idle-check');
-    } else await onStill(s, await getSettings(), now);
+    } else toRead = await onStill(s, await getSettings(), now);
     await saveState(s);
     await evaluate();
-  }),
-);
+    return toRead;
+  });
+  if (page) await askAboutReading(page);
+});
 
 async function onPromptExpire() {
   const s = await loadState();

@@ -2,6 +2,8 @@
 // open, and rebuilds the body only when the mode changes, so typing in a
 // field isn't interrupted.
 
+import { PHONE } from './edition.js';
+import { downloadModel, modelState } from './model.js';
 import { logo, target } from './target.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -18,6 +20,8 @@ async function send(msg) {
 let renderedKey = null;
 let editingTask = false;
 let unanswered = 0;
+let asked = 0;
+let rebuild = false;
 
 function fmt(ms) {
   const s = Math.round(ms / 1000);
@@ -49,8 +53,10 @@ function action(text, className, run) {
   const b = el('button', { type: 'button', className, textContent: text });
   b.onclick = async () => {
     b.disabled = true;
+    b.ariaBusy = 'true';
     await run();
     b.disabled = false;
+    b.ariaBusy = 'false';
     refresh(true);
   };
   return b;
@@ -203,6 +209,15 @@ function build(v) {
 
 const VERDICT_TEXT = { on: 'On task', off: 'Off task', ambiguous: 'Not sure', neutral: 'Not counted' };
 
+function nowLine(s, c, onBreak) {
+  if (s.pausedAt) return 'The clock is stopped and nothing is judged.';
+  if (onBreak) return 'Nothing is counted until it ends.';
+  if (s.untitled) return 'Nothing is judged until OnTask knows.';
+  if (!c) return s.idle ? 'You’ve been still, so the clock is paused.' : 'You’re outside Chrome, so the clock is paused.';
+  if (c.verdict === 'neutral') return 'A browser page. Not counted either way.';
+  return [c.domain, c.reason].filter(Boolean).join(': ');
+}
+
 function update(v) {
   const s = v.state;
   let status = { off: 'Off', observing: 'Watching', confirming: 'Watching' }[s.mode];
@@ -217,7 +232,7 @@ function update(v) {
     const t = s.timer;
     const onBreak = t?.phase === 'break';
     const c = s.current;
-    status = onBreak ? 'On a break' : s.pausedAt ? 'Paused' : s.untitled ? 'No task yet' : c ? VERDICT_TEXT[c.verdict] ?? 'Checking' : 'Paused';
+    status = onBreak ? 'On a break' : s.pausedAt ? 'Paused' : s.untitled ? 'No task yet' : !c ? 'Paused' : c.checking ? 'Checking' : VERDICT_TEXT[c.verdict] ?? 'Checking';
     tone = onBreak || s.pausedAt ? '' : c?.verdict ?? '';
 
     const open = !t || t.endsAt === null; // Flowtime, or no timer: count up
@@ -239,13 +254,15 @@ function update(v) {
     $('#dial').replaceChildren(target({ rings, done: Math.max(0, done), progress: open ? 1 : onBreak ? 1 - spent / length : spent / length, color: onBreak ? 'var(--off)' : 'var(--accent)' }));
 
     const now = $('#now');
-    now.className = `now${!onBreak && !s.pausedAt && c?.verdict === 'off' ? ' off' : ''}`;
-    if (s.pausedAt) now.textContent = 'The clock is stopped and nothing is judged.';
-    else if (s.untitled && !onBreak) now.textContent = 'Nothing is judged until OnTask knows.';
-    else if (onBreak) now.textContent = 'Nothing is counted until it ends.';
-    else if (!c) now.textContent = s.idle ? 'You’ve been still, so the clock is paused.' : 'You’re outside Chrome, so the clock is paused.';
-    else if (c.verdict === 'neutral') now.textContent = 'A browser page. Not counted either way.';
-    else now.textContent = [c.domain, c.reason].filter(Boolean).join(': ');
+    const said = nowLine(s, c, onBreak);
+    const changed = now.textContent && now.textContent !== said;
+    now.textContent = said;
+    now.classList.toggle('off', !onBreak && !s.pausedAt && c?.verdict === 'off');
+    if (changed) {
+      now.classList.remove('fresh');
+      now.offsetWidth; // so the animation starts over
+      now.classList.add('fresh');
+    }
 
     const { onMs, offMs, drifts: n } = s.stats;
     $('#bar').replaceChildren(bar(s.stats));
@@ -280,8 +297,10 @@ function updateCompanion(v) {
   else if (sync.paired && sync.status !== 'not-installed') text = 'Not running';
   else text = 'Not set up';
   $('#companion-status').textContent = text;
-  $('#companion-form').hidden = !!hub || sync.status === 'starting' || (sync.paired && !['not-installed', 'error'].includes(sync.status));
+  $('#companion-connect').hidden = allowed || !!hub;
+  $('#companion-form').hidden = $('#companion').hidden || !allowed || !!hub || sync.status === 'starting' || (sync.paired && !['not-installed', 'error'].includes(sync.status));
 
+  if (!PHONE) return;
   $('#offer-phone').hidden = !v.offerPhone;
   const phones = hub?.devices.phones ?? [];
   const live = phones.filter((p) => p.connected && p.active);
@@ -289,7 +308,10 @@ function updateCompanion(v) {
 }
 
 async function refresh(force = false) {
+  const turn = ++asked;
+  rebuild ||= force;
   const view = await send({ type: 'get-view' });
+  if (turn !== asked) return; // a newer answer is on its way: don't draw over it
   unanswered = view?.state ? 0 : unanswered + 1;
   // The panel is loaded fresh every time, but the background keeps running
   // whatever version Chrome last loaded. If they differ, or it has stopped
@@ -299,7 +321,8 @@ async function refresh(force = false) {
   initSettings(view);
   const s = view.state;
   const key = [s.mode, s.task, s.guess, s.prompt?.kind === 'confirm' ? s.prompt.id : '', editingTask, s.untitled, s.asking, s.timer?.phase, !!s.pausedAt, isCompact()].join('|');
-  if (force || key !== renderedKey) {
+  if (rebuild || key !== renderedKey) {
+    rebuild = false;
     renderedKey = key;
     build(view);
   }
@@ -365,15 +388,59 @@ $('#settings-toggle').onclick = () => {
   $('#home').hidden = open;
   $('#settings-toggle').setAttribute('aria-expanded', String(open));
 };
-const openPhones = async () => {
-  await send({ type: 'open-devices' });
-  window.close();
+if (PHONE) {
+  const openPhones = async () => {
+    await send({ type: 'open-devices' });
+    window.close();
+  };
+  $('#phones').onclick = openPhones;
+  $('#offer-pair').onclick = openPhones;
+  $('#offer-never').onclick = async () => {
+    await send({ type: 'never-pair' });
+    refresh();
+  };
+}
+
+// Chrome's own model. It only downloads after a click, and carries on if the
+// panel closes.
+const MODEL_TEXT = { available: 'With Chrome’s AI', downloading: 'Downloading', downloadable: 'By title only', unavailable: 'By title only' };
+async function showModel() {
+  const state = await modelState();
+  $('#model-status').textContent = MODEL_TEXT[state];
+  $('#model-download').hidden = state !== 'downloadable';
+  $('#offer-model').hidden = state !== 'downloadable' || !!localStorage.getItem('neverModel');
+}
+async function getModel() {
+  $('#offer-model').hidden = true;
+  $('#model-download').hidden = true;
+  if ($('#settings').hidden) $('#settings-toggle').click();
+  $('#model-status').textContent = 'Downloading';
+  try {
+    await downloadModel((part) => ($('#model-status').textContent = `Downloading, ${Math.floor(part * 100)}%`));
+    await showModel();
+  } catch {
+    $('#model-status').textContent = 'The download stopped';
+    $('#model-download').hidden = false;
+  }
+}
+$('#model-get').onclick = getModel;
+$('#model-download').onclick = getModel;
+$('#model-never').onclick = () => {
+  localStorage.setItem('neverModel', '1');
+  $('#offer-model').hidden = true;
 };
-$('#phones').onclick = openPhones;
-$('#offer-pair').onclick = openPhones;
-$('#offer-never').onclick = async () => {
-  await send({ type: 'never-pair' });
-  refresh();
+showModel();
+
+$('#companion').hidden = !navigator.platform.startsWith('Mac');
+
+// Talking to a Mac app needs a permission of its own. The background connects
+// as soon as it's given.
+let allowed = true;
+const COMPANION = { permissions: ['nativeMessaging'] };
+chrome.permissions.contains(COMPANION).then((yes) => (allowed = yes));
+$('#companion-connect').onclick = async () => {
+  allowed = await chrome.permissions.request(COMPANION);
+  refresh(true);
 };
 $('#reload').onclick = () => chrome.runtime.reload();
 $('#companion-form').onsubmit = async (e) => {
@@ -385,4 +452,5 @@ $('#companion-form').onsubmit = async (e) => {
 
 setCompact(!!localStorage.getItem('compact'));
 refresh(true);
-setInterval(refresh, 1000);
+setInterval(refresh, 1000); // the clock
+chrome.storage.session.onChanged.addListener(() => refresh()); // everything else, as it happens

@@ -1,5 +1,6 @@
 /* The OnTask look, shared by the panel and the phones page. Square corners,
-   hairline rules, one green, one orange. The target is the only round thing. */
+   hairline rules, one green, one orange. The target is the only round thing.
+   Type is 12, 14 or 16px, and larger only for a time or a page's heading. */
 
 :root {
   --paper: #f4f5f2;
@@ -13,6 +14,7 @@
   --on-accent: #f7faf7;
   --track: #d3ded7;
   --off: #b4410c;
+  --on: var(--accent); /* the green as text */
   --unclear: #9aa39c;
   --radius: 3px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -31,6 +33,7 @@
     --on-accent: #f7faf7;
     --track: #2b3a32;
     --off: #f0803c;
+    --on: #5fcf98;
     --unclear: #6d776f;
     color-scheme: dark;
   }

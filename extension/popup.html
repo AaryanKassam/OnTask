@@ -26,11 +26,20 @@
   <div id="home">
     <main id="main"></main>
     <button id="expand" class="link small" type="button">Expand</button>
-    <div id="offer-phone" hidden>
+    <!-- phone -->
+    <div id="offer-phone" class="offer" hidden>
       <p>No phone is paired, so its apps stay open.</p>
       <div class="split">
         <button id="offer-pair" class="secondary" type="button">Pair a phone</button>
         <button id="offer-never" class="link small" type="button">Don’t ask again</button>
+      </div>
+    </div>
+    <!-- /phone -->
+    <div id="offer-model" class="offer" hidden>
+      <p>OnTask is judging pages by their titles. Chrome’s own AI can read them, on this computer. It’s one download of about 4 GB.</p>
+      <div class="split">
+        <button id="model-get" class="secondary" type="button">Download</button>
+        <button id="model-never" class="link small" type="button">Don’t ask again</button>
       </div>
     </div>
     <section class="rows">
@@ -54,10 +63,12 @@
           <input id="custom-break" type="number" min="1" max="60" aria-label="Break minutes">
         </span>
       </div>
+      <!-- phone -->
       <button id="phones" class="line" type="button">
         <span>Phone</span>
         <span id="phones-text" class="muted"></span>
       </button>
+      <!-- /phone -->
     </section>
   </div>
 
@@ -89,15 +100,26 @@
         <input id="sound" class="switch" type="checkbox">
       </span>
     </div>
-    <div class="line top">
+    <div class="line">
+      <span>Reads pages</span>
+      <span class="pair">
+        <span id="model-status" class="muted small"></span>
+        <button id="model-download" class="link small" type="button" hidden>Download</button>
+      </span>
+    </div>
+    <div id="companion" class="line top">
       <span>Mac companion</span>
-      <span id="companion-status" class="muted small"></span>
+      <span class="pair">
+        <span id="companion-status" class="muted small"></span>
+        <button id="companion-connect" class="link small" type="button" hidden>Connect</button>
+      </span>
     </div>
     <form id="companion-form" class="row" hidden>
       <input id="companion-code" placeholder="Pairing code" aria-label="Companion pairing code" autocomplete="off" spellcheck="false">
       <button class="secondary">Link</button>
     </form>
-    <p class="muted small foot">Pages and screenshots are judged on this computer. Nothing is uploaded.</p>
+    <p class="muted small foot">Everything is judged on this computer. Nothing is uploaded.</p>
+    <p class="small foot links"><a href="https://github.com/AaryanKassam/OnTask/blob/main/docs/PRIVACY.md" target="_blank">Privacy</a><a href="https://github.com/AaryanKassam/OnTask/blob/main/docs/TERMS.md" target="_blank">Terms</a><a href="https://github.com/AaryanKassam/OnTask/issues" target="_blank">Report a problem</a></p>
   </div>
 
   <script src="popup.js" type="module"></script>

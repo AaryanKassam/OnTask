@@ -7,3 +7,6 @@ skills-lock.json
 
 # built by scripts/pack-extension.mjs
 dist/
+
+# test tools at the root
+/node_modules/

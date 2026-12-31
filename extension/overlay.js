@@ -21,7 +21,7 @@
     @keyframes enter { from { opacity: 0; transform: translateY(10px); } }
     @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
     .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-    h2 { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+    h2 { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
     p { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
     .close { all: unset; flex: none; cursor: pointer; width: 24px; height: 24px; margin: -1px -6px 0 0; display: grid; place-items: center; color: var(--muted); }
     .close:hover { color: var(--ink); }
@@ -32,7 +32,7 @@
     .primary:hover { background: var(--accent-hover); }
     .secondary { background: transparent; color: var(--ink); border-color: var(--line); }
     .secondary:hover { border-color: var(--ink); }
-    .link { all: unset; cursor: pointer; margin-top: 12px; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+    .link { all: unset; cursor: pointer; margin-top: 12px; font-size: 12px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
     .link:hover { color: var(--ink); }
     button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     input { box-sizing: border-box; width: 100%; min-height: 36px; margin: 12px 0 0; padding: 0 10px; font: inherit;
