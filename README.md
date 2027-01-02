@@ -25,13 +25,13 @@ https://github.com/user-attachments/assets/be4bcde3-9a71-41a7-8cbc-2895da7ba170
 3. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the **`extension`** folder.
 4. Click the OnTask icon, then **Pair a phone**. A QR code appears. Scan it with your phone (iPhone Camera, or Expo Go on Android), name the phone and tap **Pair**.
 
-From then on, opening Chrome starts everything, and your phone finds your Mac on its own. Full steps and troubleshooting: [docs/SETUP.md](docs/SETUP.md).
+From then on, opening Chrome starts the companion, and your phone finds your Mac on its own. Full steps and troubleshooting: [docs/SETUP.md](docs/SETUP.md).
 
 The extension also works on its own (step 3 only). It then reads the page with Chrome's built-in AI where that's available, and otherwise judges tabs by their titles.
 
 ## Chrome extension
 
-1. **Asks what you're working on.** Answer in the card, or keep working and it guesses from what's on screen after 20 seconds, then checks with you.
+1. **Starts when you press Start.** It's off until then. Say what you're working on, or leave the box empty and keep working: it guesses from what's on screen after 20 seconds, then checks with you.
 2. **Ignores quick glances.** It only prompts once you've stayed off task for 2 minutes (4 if it's unsure), at most 6 times an hour. **Back to task** returns you to your work, reopening the page if you'd left it. **This counts** stops it flagging that site, or on YouTube and the like, that one page.
 3. **Runs the timer.** Pomodoro (25/5), sprint (15/3), 52/17, deep work (90/20), Flowtime (break when you stop) or your own times. Nothing counts on a break, and you can take one early or skip it. **Pause** stops the clock until you resume, on the phone too.
 4. **Knows reading from zoning out.** After a minute without input on a page full of text it quietly asks *Reading?*, and on a textbook page with exercises, *Working through the questions?*. Otherwise, after 5 minutes, *Still with it?*, unless something is playing.

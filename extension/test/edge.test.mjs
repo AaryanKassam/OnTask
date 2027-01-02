@@ -9,7 +9,7 @@ const MIN = 60_000;
 const WORK = 'https://www.youtube.com/watch?v=eigen';
 const t = installChrome({ tabs: [{ id: 1, url: WORK, title: 'Eigenvalues lecture - YouTube' }] });
 await import('../background.js');
-chrome.runtime.onInstalled.fire({ reason: 'install' });
+await t.send({ type: 'start', task: null });
 await t.settle(60);
 await t.answer('ask-set', 'eigenvalues');
 
@@ -84,7 +84,7 @@ test('a break can be taken early and skipped from the panel', async () => {
   assert.ok(t.state().timer.blocksDone - blocksDone <= 1);
 });
 
-test('a night asleep is not counted as work, and offers the task back', async () => {
+test('a night asleep is not counted as work, and OnTask is off in the morning', async () => {
   await t.fire('tick');
   const before = t.state().stats.onMs;
   const leftAt = t.now;
@@ -93,13 +93,35 @@ test('a night asleep is not counted as work, and offers the task back', async ()
   const { lastSummary } = t.local;
   assert.equal(lastSummary.endedAt, leftAt);
   assert.ok(lastSummary.onMs - before <= MIN);
-  assert.equal(t.state().mode, 'confirming');
-  assert.equal(t.state().guess, 'Morning headlines essay');
-  assert.equal(t.lastCard().resumed, true);
+  assert.equal(t.state().mode, 'off');
+  assert.equal(t.alarms.observe, undefined);
 });
 
-test('Chrome quitting mid-session keeps its record and offers to pick it back up', async () => {
-  await t.answer('confirm-yes');
+test('away for over an hour, it ends the session and stays off when they’re back', async () => {
+  await t.send({ type: 'start', task: 'Morning headlines essay' });
+  await t.idle('locked');
+  const leftAt = t.now;
+  t.now += 61 * MIN;
+  await t.fire('tick');
+  assert.equal(t.local.lastSummary.endedAt, leftAt);
+  const cards = t.injected.length;
+  await t.idle('active');
+  assert.equal(t.state().mode, 'off');
+  assert.equal(t.injected.length, cards);
+});
+
+test('started without a task and left for over an hour, it turns off too', async () => {
+  await t.send({ type: 'start', task: null });
+  await t.fire('tick');
+  const count = t.local.history.length;
+  t.now += 61 * MIN;
+  await t.fire('tick');
+  assert.equal(t.state().mode, 'off');
+  assert.equal(t.local.history.length, count, 'nothing was done, so nothing is saved');
+});
+
+test('Chrome quitting mid-session keeps its record, and OnTask is off when it opens again', async () => {
+  await t.send({ type: 'start', task: 'Morning headlines essay' });
   await t.fire('tick');
   t.now += 5 * MIN;
   delete t.session.state; // session storage doesn't survive a restart
@@ -107,11 +129,11 @@ test('Chrome quitting mid-session keeps its record and offers to pick it back up
   chrome.runtime.onStartup.fire();
   await t.settle(60);
   assert.equal(t.local.history.length, count + 1);
-  assert.equal(t.state().guess, 'Morning headlines essay');
+  assert.equal(t.state().mode, 'off');
 });
 
 test('an extension update carries on without asking', async () => {
-  await t.answer('confirm-yes');
+  await t.send({ type: 'start', task: 'Morning headlines essay' });
   await t.fire('tick');
   const { endsAt } = t.state().timer;
   delete t.session.state;

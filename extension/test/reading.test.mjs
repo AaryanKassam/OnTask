@@ -21,7 +21,7 @@ const textbook = {
 
 const t = installChrome({ tabs: [{ id: 1, url: 'https://news.example.com/budget', title: 'Council budget explained', page: article }] });
 await import('../background.js');
-chrome.runtime.onInstalled.fire();
+await t.send({ type: 'start', task: null });
 await t.settle(60);
 await t.answer('ask-set', 'Linear algebra');
 

@@ -1,12 +1,14 @@
 # OnTask privacy policy
 
-Last updated: 31 December 2026
+Last updated: 2 January 2027
 
 OnTask has no accounts, no ads and no servers. What it learns about you stays on your own devices.
 
 The version on the Chrome Web Store is the Chrome extension on its own. The Mac companion and the phone app are separate, and the parts about them below apply only if you install them.
 
 ## Chrome extension
+
+OnTask reads nothing until you press Start. It stops when you end the session, when Chrome closes, or after you've been away for an hour.
 
 - **Tabs.** During a session it reads the address and title of the tab you're looking at, to judge whether it fits the task you set. If you don't say what the task is, it guesses from that same page, never from your other tabs.
 - **Page text.** It reads the text on the page you're looking at in three cases: to guess your task when you haven't said it, to judge a page whose title doesn't settle it, and to tell reading from being away when you've been still for a minute. The text is not saved.

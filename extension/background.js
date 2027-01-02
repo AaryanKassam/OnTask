@@ -40,7 +40,7 @@ const AWAY_LIMIT_MS = 60 * 60_000; // gone this long: the session ended when you
 const READ_LIMIT_MS = 2000; // a page that takes longer to hand over its text goes by its title
 const GLANCE_MS = 1000; // pages left sooner than this aren't worth reading
 const MODEL_CHECK_MS = 60_000; // how often to ask Chrome whether its model is there
-const RESUME_WITHIN_MS = 30 * 60_000; // offer to pick a session back up after a restart
+const RESUME_WITHIN_MS = 30 * 60_000; // an update this soon after the last save carries the session on
 const MAX_CACHE = 300;
 const HISTORY_LIMIT = 30;
 
@@ -287,20 +287,6 @@ async function ask(s) {
   s.prompt = newPrompt('ask', { seconds: ASK_SECONDS });
 }
 
-// Back after a restart or a long time away: offer the task they were on.
-async function offerResume(task) {
-  await startSession(null);
-  if (!task) return;
-  const s = await loadState();
-  if (s.prompt) await hidePrompt(s);
-  await clearAlarm('observe');
-  s.mode = 'confirming';
-  s.guess = task;
-  s.prompt = newPrompt('confirm', { guess: task, resumed: true });
-  await showPrompt(s);
-  await saveState(s);
-}
-
 async function activate(s, task, source, contextTokens, remote = null) {
   Object.assign(s, {
     mode: 'active',
@@ -514,6 +500,7 @@ async function skipBreak() {
 
 const summaryOf = (s, endedAt) => ({
   task: s.task,
+  untitled: s.untitled,
   startedAt: s.activeSince,
   endedAt: Math.max(s.activeSince, endedAt),
   onMs: s.stats.onMs,
@@ -552,13 +539,7 @@ async function onTick() {
   if (s.pausedAt && now - s.pausedAt >= AWAY_LIMIT_MS) return stopSession({ endedAt: s.pausedAt });
   const asleep = s.lastTick && now - s.lastTick >= AWAY_LIMIT_MS;
   const leftAt = asleep ? s.lastTick : s.idle ? s.awaySince : null;
-  if (s.mode === 'active' && leftAt && now - leftAt >= AWAY_LIMIT_MS) {
-    await stopSession({ endedAt: leftAt });
-    const task = s.untitled ? null : s.task;
-    if (s.idle && !asleep) await saveState({ mode: 'off', endedId: s.syncId, resume: true, resumeTask: task }); // ask when they're back
-    else await offerResume(task);
-    return;
-  }
+  if (leftAt && now - leftAt >= AWAY_LIMIT_MS) return stopSession({ endedAt: leftAt });
   accrue(s, now);
   s.lastTick = now;
   // Chrome stopped this worker while it was reading a page. Read it again.
@@ -569,15 +550,15 @@ async function onTick() {
   if (s.mode === 'active') await chrome.storage.local.set({ checkpoint: { at: now, state: { ...s, prompt: null, current: null, cache: {} } } });
 }
 
-// A session cut off by Chrome closing or the extension updating.
+// A session cut off by Chrome closing or the extension updating. An update
+// carries on with it. After Chrome closes it's only saved: OnTask is never on
+// unless they pressed Start, and the panel offers the task again.
 async function recover(updated) {
   const { checkpoint } = await chrome.storage.local.get('checkpoint');
-  if (!checkpoint?.state?.task) return startSession(null);
+  if (!checkpoint?.state?.task) return;
   await chrome.storage.local.remove('checkpoint');
   const { at, state: saved } = checkpoint;
-  const recent = Date.now() - at < RESUME_WITHIN_MS;
-  if (updated && recent) {
-    // An update reloads the extension mid-session. Carry on as if it hadn't.
+  if (updated && Date.now() - at < RESUME_WITHIN_MS) {
     const s = { ...freshState(Date.now(), await getSettings()), ...saved, idle: false, blurred: false, stillSince: null, lastTick: Date.now() };
     await clearSessionAlarms();
     await chrome.alarms.create('tick', { periodInMinutes: 1 });
@@ -587,7 +568,6 @@ async function recover(updated) {
   }
   await record(summaryOf(saved, at));
   await saveState({ mode: 'off', endedId: saved.syncId }); // so the phone isn't left in it
-  return recent && !saved.untitled ? offerResume(saved.task) : startSession(null);
 }
 
 function topDomains(map, n = 5) {
@@ -916,7 +896,7 @@ async function showPrompt(s) {
     // the card when they come back.
     if (p.kind === 'break') syncSend({ type: 'notify', title: p.isLong ? 'Long break' : 'Break time', body: `${p.minutes} minutes.` });
     if (p.kind === 'resume') syncSend({ type: 'notify', title: 'Break’s over', body: `Back to ${s.task}.` });
-    if (p.kind === 'confirm' && !p.resumed) syncSend({ type: 'notify', title: `Working on “${p.guess}”?`, body: 'Answer in Chrome.' });
+    if (p.kind === 'confirm') syncSend({ type: 'notify', title: `Working on “${p.guess}”?`, body: 'Answer in Chrome.' });
     if (p.kind === 'idle') syncSend({ type: 'notify', title: 'Still with it?', body: `No typing or scrolling for ${p.idleMinutes} minutes.` });
     return;
   }
@@ -1494,10 +1474,7 @@ async function onIdleCheck() {
 chrome.idle.onStateChanged.addListener(async (idleState) => {
   const page = await locked(async () => {
     const s = await loadState();
-    if (s.mode === 'off') {
-      if (idleState === 'active' && s.resume) await offerResume(s.resumeTask);
-      return null;
-    }
+    if (s.mode === 'off') return null;
     const now = Date.now();
     let toRead = null;
     if (idleState === 'active') {
@@ -1552,8 +1529,8 @@ async function dropStoredApiKey() {
   }
 }
 
-// On from the moment it's installed and every time the browser starts. A
-// Chrome update fires both events; only the second one starts anything.
+// Neither of these turns OnTask on. They only deal with a session that was cut
+// off. A Chrome update fires both events; the second one is enough.
 chrome.runtime.onInstalled.addListener((details) => {
   if (details?.reason === 'chrome_update') return;
   locked(async () => {

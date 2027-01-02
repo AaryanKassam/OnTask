@@ -13,10 +13,25 @@ const t = installChrome({
   ],
 });
 await import('../background.js');
-chrome.runtime.onInstalled.fire();
-await t.settle(60);
 
-test('asks what you are working on as soon as it starts', () => {
+test('installing it and opening Chrome leave it off: no card, no guess, nothing read', async () => {
+  for (const begin of [() => chrome.runtime.onInstalled.fire({ reason: 'install' }), () => chrome.runtime.onStartup.fire()]) {
+    begin();
+    await t.settle(60);
+    await t.visit(2, 'https://learn.uwaterloo.ca/', 'MATH 136 Linear Algebra 1 - Course Home');
+    await t.visit(1, 'https://www.youtube.com/watch?v=a', 'Linear Algebra Lecture 4: Eigenvalues - YouTube');
+    await t.idle('idle');
+    await t.idle('active');
+    assert.equal(t.state()?.mode ?? 'off', 'off');
+    assert.equal(t.lastCard(), undefined);
+    assert.equal(t.alarms.observe, undefined);
+    assert.equal(t.touched, 0);
+  }
+});
+
+test('asks what you are working on once you press Start', async () => {
+  await t.send({ type: 'start', task: null });
+  await t.settle(60);
   assert.equal(t.state().mode, 'observing');
   assert.equal(t.lastCard().kind, 'ask');
   assert.equal(t.lastCard().seconds, 20);
