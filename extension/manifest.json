@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OnTask",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "minimum_chrome_version": "120",
   "description": "Notices when you’ve drifted off the task you set and helps you back. Focus timers, breaks, and no nagging.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuXNXksWXt6YH+bTgbda++U871GoX2uTUpg6Tz2YtcDpnYQAzFGJZoifsv92PEAc1VLKtvfWUvq9Jx8gH4n3BAQ91Yf6WYyUIw2PTFG92gSwdIckhu9rkg9hxkDp3XyGQs0rLZKzG3nNEL2h3x77m0JqVsbzRGvuDUxeJiwGYb1uzce67xb1Icpf6Tww/cTRpYycJ9ggWyc1InqwQ6eTOHrKU8y1XGrQhViRft8ZZ/1dtBhEQcrk83moji+5gzyIObaXUZOgvcRkCJG7c8sTblUoa2x6HKTe1uVHjy4hZk3+Kdgd9s/LcZsUac+lMGGoifEqT0Jpk8rqJ7MGOol2L9wIDAQAB",

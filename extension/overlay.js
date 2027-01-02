@@ -149,7 +149,7 @@
       });
     } else if (p.kind === 'confirm') {
       draw({
-        title: p.resumed ? `Pick up “${p.guess}” again?` : `Working on “${p.guess}”?`,
+        title: `Working on “${p.guess}”?`,
         onClose: 'confirm-later',
         closeLabel: 'Not now',
         actions: [

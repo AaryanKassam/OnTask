@@ -44,7 +44,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "test": "node --test test/",
+    "test": "node --test 'test/*.test.ts'",
     "test:swift": "swiftc -swift-version 5 -parse-as-library modules/ontask-lock/ios/LockSession.swift test/rules.swift -o /tmp/ontask-rules && /tmp/ontask-rules test/cases.json"
   },
   "private": true

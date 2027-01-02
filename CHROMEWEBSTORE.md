@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — OnTask
 
-> Last Updated: 2026-12-31. This is for the version without the phone, made by `npm run pack`.
+> Last Updated: 2027-01-02. This is for the version without the phone, made by `npm run pack`.
 
 ## Store Listing
 
@@ -14,15 +14,15 @@ Notices when you’ve drifted off the task you set and helps you back. Focus tim
 
 OnTask notices when you've drifted away from what you meant to be working on, and helps you back without nagging you for every glance.
 
-Tell OnTask what you're working on, or just start working: after 20 seconds it guesses from the page in front of you and checks the guess with you.
-A quick look at something unrelated does nothing. OnTask only speaks up once you've stayed off task for a couple of minutes, and you can always say "this counts" to stop it flagging a site.
+OnTask is off until you press Start. Tell it what you're working on, or leave the box empty: after about 20 seconds it guesses from the page in front of you and checks the guess with you.
+A quick look at something unrelated does nothing. OnTask only speaks up about it once you've stayed for a couple of minutes, and pressing "This counts" stops it asking about that site or video for the rest of the session.
 Built-in focus timers: Pomodoro, short sprints, 52/17, deep work, Flowtime or your own times. Reminders pause during breaks.
 Knows reading from zoning out: if you go still on a page full of text, it quietly asks whether you're reading instead of assuming you've left. On a textbook page with exercises, it asks whether you're working through the questions.
-See where your time went: each session ends with time on task, how often you drifted, and where.
+See where your time goes: during a session the panel shows your time on task, how often you've drifted, and to which sites. The totals stay there after you finish.
 
 How to use it:
-1. Click the OnTask icon and type what you're working on, or keep browsing and confirm its guess.
-2. Pick a timer.
+1. Click the OnTask icon, pick a timer and type what you're working on. Or leave the box empty.
+2. Press Start. If you left it empty, confirm its guess.
 3. Work. If you stay on something unrelated, a small card offers to take you back.
 
 Reads the page, not only its title: on computers that support Chrome's built-in AI, OnTask can tell that a lecture on YouTube is part of your studies. The AI is one download of about 4 GB, offered from OnTask's panel, and you can skip it. Without it, pages are judged by their titles.
@@ -63,7 +63,7 @@ Taken from the packed extension on made-up pages by `node scripts/store-images.m
 | `idle` | permissions | Notices when you've stopped typing and scrolling, so OnTask can ask whether you're reading and pause the clock when you've stepped away. |
 | `offscreen` | permissions | Plays the short alert chime, which the background script can't do itself. |
 | `nativeMessaging` | optional_permissions | Asked for only if you click Connect beside "Mac companion" in settings. Starts and talks to the OnTask companion app on your Mac, which also understands apps outside Chrome. |
-| `<all_urls>` | host_permissions | The task you set can involve any website (course sites, documents, references), so prompt cards and the page check must work on whichever page you're on. OnTask reads only the page in front of you, never other tabs, and only on your computer. |
+| `<all_urls>` | host_permissions | OnTask's one purpose is to notice when you've drifted to a page unrelated to your task, and that can be any website, so a fixed list of sites can't cover it. activeTab can't either: it only gives access after you click the extension, and someone who has drifted hasn't clicked anything. OnTask needs access at that moment to check the page against the task and show a small card on it. It runs only during a session you start, reads the text of only the page in front of you, never of other tabs, and sends nothing off your computer. |
 
 ## Privacy & Data Use
 
@@ -93,7 +93,7 @@ Notes: Chrome's built-in AI runs on the computer, so page text given to it isn't
 ## Privacy Policy
 
 **Privacy Policy URL**
-https://github.com/AaryanKassam/OnTask/blob/main/docs/PRIVACY.md (checked 2026-12-31: public. Push the updated policy before submitting)
+https://github.com/AaryanKassam/OnTask/blob/main/docs/PRIVACY.md (checked 2026-12-31: public and up to date)
 
 ## Distribution
 
@@ -109,16 +109,17 @@ https://github.com/AaryanKassam/OnTask/blob/main/docs/PRIVACY.md (checked 2026-1
 
 ## Before uploading
 
-- Run `npm test`, `npm run pack` and `npm run speed`, then upload the ZIP that `pack` prints. It has no phone pairing, no tests, and no `"key"`, which the store refuses.
+- From the project's main folder, not `mobile`, run `npm test`, `npm run pack` and `npm run speed`, then upload the ZIP that `pack` prints. It has no phone pairing, no tests, and no `"key"`, which the store refuses.
 - Turn on 2-Step Verification for the developer account. The store requires it.
-- `<all_urls>` together with `scripting` will likely mean a longer review.
+- `<all_urls>` means a longer review: the dashboard warns about broad host permissions. It's needed, because OnTask has to work on a page nobody clicked it on. `activeTab` and a list of sites would both break that.
 - The store assigns its own ID. The Mac companion only answers IDs in `allowed_origins` (`companion/scripts/setup.js`), so until that one is added, Connect won't find it for store installs.
 
 ## Version History
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 0.6.0 | 2026-12-31 | First for the store. No phone; reads pages with Chrome's built-in AI; pause and a small panel; every response within half a second | Ready to upload |
+| 0.6.1 | 2027-01-02 | Off until you press Start: installing it or opening Chrome no longer turns it on. Continue picks up your last task | Ready to upload |
+| 0.6.0 | 2026-12-31 | First for the store. No phone; reads pages with Chrome's built-in AI; pause and a small panel; every response within half a second | Uploaded, replaced by 0.6.1 |
 | 0.5.0 | 2026-12-28 | New look; Back to task reopens the page you left; pages are judged again when their title changes; sessions survive sleep, restarts and updates; changing the task keeps the timer and phone; break links removed | Draft |
 | 0.4.0 | 2026-10-19 | Manage opens the Devices tab directly; the panel spots an out-of-date background and offers a reload; clearer companion errors | Draft |
 | 0.3.0 | 2026-10-16 | Reading-aware idle checks, Devices tab, paired devices list, native companion launch | Draft |

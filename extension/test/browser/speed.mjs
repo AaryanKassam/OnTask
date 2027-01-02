@@ -96,7 +96,6 @@ for (let i = 0; i < ROUNDS; i++) {
   await panel.waitForFunction(() => document.querySelector('#main')?.childElementCount, null, { polling: 'raf' });
   note('Open the panel', performance.now() - start);
 
-  if (await panel.evaluate(now(has('Turn off')))) await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'stop' }));
   await panel.getByRole('button', { name: 'Start', exact: true }).waitFor();
 
   // A session, and everything that can be pressed during one.
@@ -127,9 +126,13 @@ for (let i = 0; i < ROUNDS; i++) {
   await closed;
   note('End the session', performance.now() - start);
 
-  // Guessing: the answer takes as long as it takes, but the press is answered.
   const second = await app.panel();
   await slow(second);
+  await second.getByRole('button', { name: 'Continue', exact: true }).waitFor();
+  await press(second, 'Continue the last session', button('Continue'), has('End session'));
+  await second.evaluate(() => chrome.runtime.sendMessage({ type: 'stop' }));
+
+  // Guessing: the answer takes as long as it takes, but the press is answered.
   await second.getByRole('button', { name: 'Start', exact: true }).waitFor();
   await press(second, 'Start without a task', button('Start'), has('Guess now'));
   await press(second, 'Guess now', button('Guess now'), () => /Looking|Nothing here/.test(document.querySelector('#countdown')?.textContent) || document.querySelector('.question')?.textContent.startsWith('Working on'));

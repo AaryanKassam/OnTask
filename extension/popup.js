@@ -120,7 +120,10 @@ function build(v) {
       main.append(
         el('div', { className: 'last' }, [
           el('div', { className: 'split' }, [el('span', { className: 'muted small', textContent: 'Last session' }), today]),
-          el('strong', { textContent: last.task }),
+          el('div', { className: 'split' }, [
+            el('strong', { textContent: last.task }),
+            last.untitled ? '' : action('Continue', 'link small', () => send({ type: 'start', task: last.task })),
+          ]),
           bar(last),
           el('p', { className: 'muted small', textContent: `${fmt(last.onMs)} on task, ${fmt(last.offMs)} off, ${drifts(last.drifts)}` }),
         ]),
@@ -141,7 +144,7 @@ function build(v) {
   const guess = () => {
     const no = el('div', { className: 'note', hidden: true }, [taskForm({ placeholder: 'What is it then?', button: 'Start', type: 'set-task' })]);
     return [
-      question(s.prompt?.resumed ? `Pick up “${s.guess}” again?` : `Working on “${s.guess}”?`),
+      question(`Working on “${s.guess}”?`),
       el('div', { className: 'row' }, [
         action('Yes', 'primary grow', () => (s.prompt?.kind === 'confirm' ? send({ type: 'answer', promptId: s.prompt.id, action: 'confirm-yes' }) : send({ type: 'set-task', task: s.guess }))),
         el('button', { type: 'button', className: 'secondary grow', textContent: 'No', onclick: () => {

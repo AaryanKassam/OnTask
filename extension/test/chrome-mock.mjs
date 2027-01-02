@@ -19,6 +19,7 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
     alarms: {},
     injected: [], // overlay cards shown: { tabId, view }
     hidden: 0,
+    touched: 0, // times a script was put in a page, to read it or show a card
     windows: [], // fallback prompt windows
     opened: [], // tabs created
     chimes: 0,
@@ -76,6 +77,7 @@ export function installChrome({ now = Date.UTC(2026, 9, 12, 14), tabs = [], sett
     },
     scripting: {
       executeScript: async (o) => {
+        t.touched++;
         const tab = t.tabs.find((x) => x.id === o.target.tabId);
         if (tab?.url?.startsWith('chrome') || tab?.unreadable) throw new Error('Cannot access this page');
         if (tab?.stuck) return new Promise(() => {}); // a page that never answers

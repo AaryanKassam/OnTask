@@ -13,7 +13,7 @@ const t = installChrome({
   ],
 });
 await import('../background.js');
-chrome.runtime.onInstalled.fire();
+await t.send({ type: 'start', task: null });
 await t.settle(60);
 
 test('on a new tab it doesn’t guess from the tabs behind it, and keeps looking every 20 seconds', async () => {

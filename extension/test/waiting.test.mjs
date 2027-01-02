@@ -25,7 +25,7 @@ globalThis.LanguageModel = {
 
 const t = installChrome({ tabs: [{ id: 1, url: 'https://uni.test/lab', title: 'Titration lab' }] });
 await import('../background.js');
-chrome.runtime.onInstalled.fire({ reason: 'install' });
+await t.send({ type: 'start', task: null });
 await t.settle(60);
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -1,6 +1,6 @@
 # Setting up OnTask
 
-You do this once. After that, opening Chrome starts everything, and your phone and Mac find each other on their own.
+You do this once. After that, opening Chrome starts the companion, and your phone and Mac find each other on their own.
 
 ## What you need
 
